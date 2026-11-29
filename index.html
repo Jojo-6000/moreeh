@@ -576,7 +576,7 @@ function nfPicker() {
   var rows = !list ? '<div class="sub" style="padding:14px">Loading users…</div>' : !list.length ? '<div class="sub" style="padding:14px">No users match.</div>' : list.map(function (u) {
     var on = !!pk[u.id];
     return '<label class="nfu" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #F1EEFA;cursor:pointer;background:' + (on ? "#F6F3FF" : "#fff") + '"><input type="checkbox" data-a="nf-pick" data-id="' + esc(u.id) + '" data-em="' + esc(u.email || "") + '"' + (on ? " checked" : "") + '>' +
-      '<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:' + (on ? 700 : 500) + '">' + esc(u.email || "(no email)") + "</span>" +
+      '<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:' + (on ? 700 : 500) + '">' + esc(u.email || "(no email)") + '<code style="display:block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;font-weight:400;color:#7A6FAE">' + esc(u.id) + "</code></span>" +
       (u.plan === "Plus" ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus</span>' : '<span class="ks">Free</span>') + '<span class="ks" style="width:84px;text-align:right">' + ago(u.last_seen || u.last_sign_in_at) + "</span></label>";
   }).join("");
   return '<div style="margin-top:10px;border:1px solid #DDD6F5;border-radius:14px;overflow:hidden">' +
@@ -907,15 +907,16 @@ function ustatus(u) {
   if (u.hold === "hold") return '<span class="tag" style="background:#FFE3B0;color:#7A4400">On hold</span>';
   return '<span class="tag live">Active</span>';
 }
+function uidCell(id) { return '<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><code style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#4A3F7A">' + esc(id) + '</code><button type="button" class="b s" data-a="copy-id" data-id="' + esc(id) + '" title="Copy user ID" aria-label="Copy user ID" style="height:24px;padding:0 8px">Copy</button></span>'; }
 function vUsers() {
   if (M.usel) return vUser();
   var list = M.users;
   return '<h1 class="h">Users</h1><div class="sub">Search by email or user ID. Click a row to open the account.</div>' +
     '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"><form id="f-uq" style="display:flex;gap:8px;flex:1;min-width:280px"><input class="in" id="u-q" placeholder="Email or user ID" value="' + esc(M.uq || "") + '"><button class="b p">Search</button></form><div class="seg">' +
     UFILTERS.map(function (f) { return '<button class="b' + ((M.uf || "all") === f[0] ? " on" : "") + '" data-a="uf" data-v="' + f[0] + '">' + f[1] + "</button>"; }).join("") + "</div></div>" +
-    '<div class="card" style="margin-top:14px;overflow:auto"><table class="tb"><tr><th>Email</th><th>Plan</th><th style="text-align:right">Tickets</th><th style="text-align:right">Checks</th><th>Last seen</th><th>Joined</th><th>Status</th></tr>' +
-    (!list ? '<tr><td colspan="7" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="7" class="sub">No users match.</td></tr>' : list.map(function (u) {
-      return '<tr class="rowl" data-a="open-user" data-id="' + esc(u.id) + '" tabindex="0"><td><b>' + esc(u.email || "(no email)") + "</b></td><td>" + (u.plan === "Plus" ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus</span>' : '<span class="ks">Free</span>') + '</td><td style="text-align:right">' + n(u.tickets) + '</td><td style="text-align:right">' + n(u.checks) + "</td><td>" + ago(u.last_seen || u.last_sign_in_at) + "</td><td>" + day(u.created_at) + "</td><td>" + ustatus(u) + "</td></tr>";
+    '<div class="card" style="margin-top:14px;overflow:auto"><table class="tb"><tr><th>Email</th><th>User ID</th><th>Plan</th><th style="text-align:right">Tickets</th><th style="text-align:right">Checks</th><th>Last seen</th><th>Joined</th><th>Status</th></tr>' +
+    (!list ? '<tr><td colspan="8" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="8" class="sub">No users match.</td></tr>' : list.map(function (u) {
+      return '<tr class="rowl" data-a="open-user" data-id="' + esc(u.id) + '" tabindex="0"><td><b>' + esc(u.email || "(no email)") + "</b></td><td>" + uidCell(u.id) + "</td><td>" + (u.plan === "Plus" ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus</span>' : '<span class="ks">Free</span>') + '</td><td style="text-align:right">' + n(u.tickets) + '</td><td style="text-align:right">' + n(u.checks) + "</td><td>" + ago(u.last_seen || u.last_sign_in_at) + "</td><td>" + day(u.created_at) + "</td><td>" + ustatus(u) + "</td></tr>";
     }).join("")) + "</table></div>" + (list && list.length >= 300 ? '<p class="ks">Showing the newest 300. Search to narrow it down.</p>' : "");
 }
 var REASON = { signup: "Welcome tickets", purchase: "Bought", subscription: "Plus tickets", check: "Check", refund: "Refund", demo: "Test top-up", adjust: "Admin change", watch: "Price watch", coupon: "Coupon" };
@@ -948,7 +949,7 @@ function vUser() {
       (d.safety || []).map(function (s) { return "<tr><td>" + when(s.at) + "</td><td>Refused photo</td><td>" + esc(s.reason) + '</td><td class="ks" style="white-space:normal">' + (s.reason === "minor" ? (s.reviewed_at ? "reviewed" : '<b style="color:#B3261E">needs review</b>') : "") + (s.note ? " · " + esc(s.note) : "") + "</td></tr>"; }).join("") + "</table>" : '<p class="ks">Nothing on record.</p>') + "</div>";
   var threads = (d.threads || []).length ? '<div class="card"><b>Support requests</b>' + d.threads.map(function (t) { return '<div class="act"><button class="b s" data-a="open-thread" data-id="' + esc(t.id) + '">Open</button><span style="flex:1">' + esc(t.subject) + "</span>" + supTag(t.status) + '<span class="ks">' + ago(t.updated_at) + "</span></div>"; }).join("") + "</div>" : "";
   return back + '<div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap"><h1 class="h">' + esc(u.email || "User") + "</h1>" + ustatus({ hold: susp ? "suspend" : held ? "hold" : null }) + (plus ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus until ' + day(u.plan_until) + "</span>" : "") + "</div>" +
-    '<div class="sub">' + esc([u.name, u.currency, u.lang, "joined " + day(u.created_at), "ID " + u.id].filter(Boolean).join(" · ")) + '</div>' +
+    '<div class="sub">' + esc([u.name, u.currency, u.lang, "joined " + day(u.created_at)].filter(Boolean).join(" · ")) + ' · User ID ' + (u.id ? uidCell(u.id) : "—") + '</div>' +
     '<div class="kpis">' + kcard("Tickets", n(d.tickets) + " ◆", "current balance") + kcard("Checks", n(c.checks), n(c.deep) + " deep") + kcard("Items", n(c.items), n(c.watches) + " on wishlist") + kcard("Sessions", n(c.sessions_30d), "last 30 days") +
     kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + "</div>" +
     '<div class="g2" style="margin-top:14px;align-items:start"><div style="display:flex;flex-direction:column;gap:14px">' + actions + notes + threads + '</div><div style="display:flex;flex-direction:column;gap:14px">' + ledger + hist + "</div></div>";
@@ -1415,6 +1416,7 @@ document.addEventListener("click", function (e) {
   var t = e.target.closest("[data-p],[data-a]"); if (!t) { if (M.dd) { M.dd = false; render(); } return; }
   if (t.dataset.p) { e.preventDefault(); M.detail = null; goPage(t.dataset.p, t.dataset.sec); return; }
   var a = t.dataset.a;
+  if (a === "copy-id") { e.stopPropagation(); var cid = t.dataset.id; (navigator.clipboard ? navigator.clipboard.writeText(cid) : Promise.reject()).then(function () { toast("User ID copied."); }, function () { prompt("User ID", cid); }); return; }
   if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); if (t.dataset.v === "users" && !M.nfUsers) nfLoadUsers(); return; }
   if (a === "nf-pick") { nfRead(); var pk = nf().picked; if (t.checked) pk[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); else delete pk[t.dataset.id]; M.nfAsk = false; var sy = (t.closest("[style*='max-height:280px']") || {}).scrollTop; render(); var box = document.querySelector("[style*='max-height:280px']"); if (box && sy) box.scrollTop = sy; nfCount(); return; }
   if (a === "nf-unpick") { nfRead(); delete nf().picked[t.dataset.id]; M.nfAsk = false; render(); nfCount(); return; }
