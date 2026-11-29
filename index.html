@@ -499,8 +499,8 @@ function csv() {
 
 /* ---------- notifications (admin-written, sent to the app and phones) ---------- */
 var NF_LINKS = [["notifications", "Notifications page"], ["home", "Home"], ["new", "New check"], ["topup", "Top up / Plus"], ["inventory", "Inventory"], ["goals", "Goals"], ["url", "A web page…"]];
-var NF_AUD = [["all", "Everyone"], ["plus", "Plus members"], ["free", "Free users"], ["country", "One country"], ["user", "One person"]];
-function nf() { if (!M.nf) M.nf = { title: "", body: "", link: "notifications", url: "", aud: "all", audv: "", push: true, image: null, imgBusy: false }; return M.nf; }
+var NF_AUD = [["all", "Everyone"], ["plus", "Plus members"], ["free", "Free users"], ["country", "One country"], ["user", "One person"], ["users", "＋ Users"]];
+function nf() { if (!M.nf) M.nf = { title: "", body: "", link: "notifications", url: "", aud: "all", audv: "", push: true, image: null, imgBusy: false, picked: {} }; if (!M.nf.picked) M.nf.picked = {}; return M.nf; }
 function nfRead() {
   var f = nf(), v = function (id) { var e = $(id); return e ? e.value : null; };
   if (!$("f-notify")) return f;
@@ -509,14 +509,14 @@ function nfRead() {
   var pu = $("nf-push"); if (pu) f.push = pu.checked;
   return f;
 }
-function nfAudience() { var f = nf(); return { type: f.aud, value: f.aud === "country" ? f.audv.trim().toUpperCase() : f.aud === "user" ? f.audv.trim() : null }; }
+function nfAudience() { var f = nf(); if (f.aud === "users") return { type: "users", value: Object.keys(f.picked) }; return { type: f.aud, value: f.aud === "country" ? f.audv.trim().toUpperCase() : f.aud === "user" ? f.audv.trim() : null }; }
 function nfLink() { var f = nf(); return f.link === "url" ? f.url.trim() : f.link; }
 var nfT = null;
 function nfCount() {
   clearTimeout(nfT); var key = JSON.stringify(nfAudience());
   nfT = setTimeout(function () { M.nfCnt = null; nfCountShow(); api("broadcast-count", { audience: nfAudience() }).then(function (j) { if (JSON.stringify(nfAudience()) === key) { M.nfCnt = j; nfCountShow(); } }).catch(function () {}); }, 350);
 }
-function nfCountTxt() { var c = M.nfCnt; return !c ? "Counting…" : c.count === 0 ? "No one matches yet" : n(c.count) + (c.count === 1 ? " person" : " people") + " · " + n(c.phones) + (c.phones === 1 ? " phone" : " phones") + " with alerts on"; }
+function nfCountTxt() { var c = M.nfCnt; if (nf().aud === "users" && !Object.keys(nf().picked).length) return "Pick people from the list"; return !c ? "Counting…" : c.count === 0 ? "No one matches yet" : n(c.count) + (c.count === 1 ? " person" : " people") + " · " + n(c.phones) + (c.phones === 1 ? " phone" : " phones") + " with alerts on"; }
 function nfCountShow() { var e = $("nf-cnt"); if (e) e.textContent = nfCountTxt(); }
 function nfPreview() {
   var f = nf(), t = f.title.trim() || "Your title", b = f.body.trim() || "Your message shows here.";
@@ -543,14 +543,14 @@ function vNotify() {
     '<div class="row2"><div style="flex:1"><label class="lab" for="nf-link">TAPPING IT OPENS</label><select class="in" id="nf-link">' + NF_LINKS.map(function (x) { return '<option value="' + x[0] + '"' + (f.link === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></div></div>" +
     (f.link === "url" ? '<input class="in" id="nf-url" type="url" placeholder="https://aurocene.com/…" style="margin-top:8px" value="' + esc(f.url) + '">' : "") +
     '<span class="lab">SEND TO</span><div class="seg" style="flex-wrap:wrap">' + aud + "</div>" + audIn +
-    '<div class="ks" style="margin-top:8px" id="nf-cnt">' + nfCountTxt() + "</div>" +
+     (f.aud === "users" ? nfPicker() : "") + '<div class="ks" style="margin-top:8px" id="nf-cnt">' + nfCountTxt() + "</div>" +
     '<label class="chk" style="margin-top:12px"><input type="checkbox" id="nf-push"' + (f.push ? " checked" : "") + ">Also send to phones as a push alert" + (list && M.bcPush === false ? ' <span class="tag" style="margin-left:auto;background:#FFF1E0;color:#7A4400">phone alerts not set up</span>' : "") + "</label>" +
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
     (M.nfAsk ? '<div style="margin-top:14px;padding:14px;border-radius:14px;background:#F4F2FB"><b>Send to ' + (M.nfCnt ? n(M.nfCnt.count) : "?") + (M.nfCnt && M.nfCnt.count === 1 ? " person" : " people") + "?</b><div class=\"ks\" style=\"margin-top:2px\">It appears in their Notifications right away" + (f.push ? " and on phones with alerts on" : "") + ". You can recall it from the app later, but phone alerts already shown can’t be taken back.</div>" +
       '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="b p" data-a="nf-send"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Sending…" : "Yes, send it") + '</button><button type="button" class="b" data-a="nf-cancel">Cancel</button></div></div>'
       : '<button class="b p" style="width:100%;margin-top:14px;height:42px"' + (cm ? "" : " disabled") + ">" + (cm ? "Review and send" : "Only owners and admins can send") + "</button>") + "</form>";
   var rows = !list ? '<tr><td colspan="6" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="6" class="sub">Nothing sent yet.</td></tr>' : list.map(function (b) {
-    var a = b.audience || {}, al = (NF_AUD.filter(function (x) { return x[0] === a.type; })[0] || ["", a.type])[1] + (a.value ? " · " + a.value : "");
+    var a = b.audience || {}, al = a.type === "users" ? "Picked · " + n(String(a.value || "").split(",").filter(Boolean).length) : (NF_AUD.filter(function (x) { return x[0] === a.type; })[0] || ["", a.type])[1] + (a.value ? " · " + a.value : "");
     var st = b.status === "recalled" ? '<span class="tag" style="background:#F1EFF8;color:#6B6290">Recalled</span>' : b.status === "sending" ? '<span class="tag" style="background:#FFF1E0;color:#7A4400">Sending</span>' : '<span class="tag done">Sent</span>';
     return "<tr><td>" + when(b.created_at) + '</td><td style="max-width:300px"><div style="display:flex;gap:10px;align-items:center">' + (b.image_url ? '<img src="' + esc(b.image_url) + '" alt="" style="width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none">' : "") + '<span style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(b.title) + '</b><span class="ks" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(b.body) + "</span></span></div></td><td>" + esc(al) + "</td><td>" + n(b.recipients) + (b.opened != null && b.recipients ? ' <span class="ks">· ' + Math.round(b.opened / b.recipients * 100) + "% opened</span>" : "") + "</td><td>" + (b.push ? n(b.pushed) : "—") + "</td><td>" + st +
       (b.status === "sent" && cm ? ' <button class="b s r" data-a="nf-recall" data-id="' + b.id + '">Recall</button>' : "") + ' <button class="b s" data-a="nf-copy" data-id="' + b.id + '">Reuse</button></td></tr>';
@@ -558,6 +558,33 @@ function vNotify() {
   return '<h1 class="h">Notifications</h1><div class="sub">Write an announcement and send it to Cuidella users. It lands in their Notifications page and, if they allow it, on their phone.</div>' +
     '<div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:16px"><div style="flex:1;min-width:440px;max-width:620px">' + form + '</div><div class="card" style="width:340px;padding:20px;position:sticky;top:20px" id="nf-prev">' + nfPreview() + "</div></div>" +
     '<h2 style="font-size:16px;margin:26px 0 0">Sent</h2><div class="card" style="margin-top:10px;overflow:auto"><table class="tb"><tr><th>When</th><th>Notification</th><th>To</th><th>In the app</th><th>Phones</th><th></th></tr>' + rows + "</table></div>";
+}
+
+// "+ Users": search the user list and tick the people who should get it.
+var NF_UF = [["all", "All"], ["plus", "Plus"], ["new", "New this week"]];
+function nfLoadUsers() {
+  var q = M.nfUq || "", fl = M.nfUf || "all", key = q + "|" + fl, keep = function () { var ae = document.activeElement; M.focus = ae && ae.id === "nf-uq" ? "nf-uq" : null; };
+  M.nfUkey = key; if (!M.nfUsers || fl !== M.nfUfLast) { M.nfUsers = null; keep(); render(); } M.nfUfLast = fl;
+  return api("users", { q: q, filter: fl }).then(function (j) { if (M.nfUkey === key) { M.nfUsers = j.users || []; keep(); render(); } }).catch(function (e) { authFail(e) || toast("Couldn’t load users."); });
+}
+function nfPicker() {
+  var f = nf(), pk = f.picked, ids = Object.keys(pk), list = M.nfUsers;
+  var chips = ids.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + ids.slice(0, 12).map(function (id) {
+    return '<span class="tag" style="background:#EEE9FF;color:#3A1FA8;display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;font-size:12px">' + esc(pk[id]) + '<button type="button" data-a="nf-unpick" data-id="' + esc(id) + '" aria-label="Remove ' + esc(pk[id]) + '" style="border:0;background:#D9D0FF;color:#3A1FA8;width:18px;height:18px;border-radius:9px;cursor:pointer;font-size:11px;line-height:1">✕</button></span>';
+  }).join("") + (ids.length > 12 ? '<span class="tag" style="background:#F1EFF8;color:#6B6290">+' + (ids.length - 12) + " more</span>" : "") + '<button type="button" class="b s" data-a="nf-pick-clear" style="margin-left:auto">Clear all</button></div>' : "";
+  var shown = list || [], allOn = shown.length && shown.every(function (u) { return pk[u.id]; });
+  var rows = !list ? '<div class="sub" style="padding:14px">Loading users…</div>' : !list.length ? '<div class="sub" style="padding:14px">No users match.</div>' : list.map(function (u) {
+    var on = !!pk[u.id];
+    return '<label class="nfu" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #F1EEFA;cursor:pointer;background:' + (on ? "#F6F3FF" : "#fff") + '"><input type="checkbox" data-a="nf-pick" data-id="' + esc(u.id) + '" data-em="' + esc(u.email || "") + '"' + (on ? " checked" : "") + '>' +
+      '<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:' + (on ? 700 : 500) + '">' + esc(u.email || "(no email)") + "</span>" +
+      (u.plan === "Plus" ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus</span>' : '<span class="ks">Free</span>') + '<span class="ks" style="width:84px;text-align:right">' + ago(u.last_seen || u.last_sign_in_at) + "</span></label>";
+  }).join("");
+  return '<div style="margin-top:10px;border:1px solid #DDD6F5;border-radius:14px;overflow:hidden">' +
+    '<div style="display:flex;gap:8px;align-items:center;padding:10px 12px;background:#FAF9FE"><input class="in" id="nf-uq" placeholder="Search email or user ID" value="' + esc(M.nfUq || "") + '" style="height:34px;flex:1">' +
+    NF_UF.map(function (x) { return '<button type="button" class="b s' + ((M.nfUf || "all") === x[0] ? " on" : "") + '" data-a="nf-uf" data-v="' + x[0] + '"' + ((M.nfUf || "all") === x[0] ? ' style="background:#5B2EFF;color:#fff;border-color:#5B2EFF"' : "") + ">" + x[1] + "</button>"; }).join("") + "</div>" +
+    '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-top:1px solid #F1EEFA"><span class="ks"><b style="color:#1A0B5C">' + n(ids.length) + " selected</b>" + (list ? " · " + n(list.length) + " shown" + (list.length >= 300 ? " (newest 300, search to narrow)" : "") : "") + "</span>" +
+    (list && list.length ? '<button type="button" class="b s" data-a="nf-pick-all" data-on="' + (allOn ? 0 : 1) + '">' + (allOn ? "Unselect shown" : "Select all shown") + "</button>" : "") + "</div>" +
+    '<div style="max-height:280px;overflow:auto">' + rows + "</div></div>" + chips;
 }
 function loadBroadcasts() { return api("broadcasts").then(function (j) { M.bc = j.broadcasts || []; M.bcPush = j.push_ready; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load sent notifications."); }); }
 var NFERR = { no_title: "Add a title.", bad_audience: "Check who it goes to: a 2-letter country code or a full email.", bad_link: "Web links must start with https://", bad_image: "That picture didn’t upload. Try another.", not_allowed: "Your role can’t send notifications." };
@@ -567,6 +594,7 @@ function nfAsk() {
   else if (f.link === "url" && !/^https:\/\/\S+\.\S+/.test(f.url.trim())) M.err = NFERR.bad_link;
   else if (f.aud === "country" && !/^[A-Za-z]{2}$/.test(f.audv.trim())) M.err = NFERR.bad_audience;
   else if (f.aud === "user" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.audv.trim())) M.err = NFERR.bad_audience;
+  else if (f.aud === "users" && !Object.keys(f.picked).length) M.err = "Pick at least one person.";
   else if (f.imgBusy) M.err = "Wait for the picture to finish uploading.";
   else if (M.nfCnt && M.nfCnt.count === 0) M.err = "No one matches this audience.";
   else M.nfAsk = true;
@@ -575,7 +603,7 @@ function nfAsk() {
 function nfSend() {
   var f = nfRead(); M.busy = true; render();
   api("broadcast-send", { title: f.title, body: f.body, image_url: f.image, link: nfLink(), audience: nfAudience(), push: f.push }).then(function (j) {
-    M.busy = false; M.nfAsk = false; M.nf = null; nf().aud = f.aud; nf().audv = f.audv;
+    M.busy = false; M.nfAsk = false; M.nf = null; nf().aud = f.aud; nf().audv = f.audv; nf().picked = f.picked;
     toast("Sent to " + n(j.recipients) + (j.recipients === 1 ? " person" : " people") + (f.push ? " · " + n(j.pushed) + " phone alerts" : "") + ".");
     loadBroadcasts(); render();
   }).catch(function (e) { M.busy = false; M.nfAsk = false; M.err = NFERR[e && e.error] || "Couldn’t send it (" + ((e && e.error) || "error") + ")."; render(); });
@@ -1358,7 +1386,7 @@ document.addEventListener("submit", function (e) {
     });
   }
   if (f.id === "f-coupon") createCoupon();
-  if (f.id === "f-notify") { nfRead(); nfAsk(); }
+  if (f.id === "f-notify") { if (document.activeElement && document.activeElement.id === "nf-uq") return; nfRead(); nfAsk(); }
   if (f.id === "f-ai") saveAi();
   if (f.id === "f-fin") saveFin();
   if (f.id === "f-price") savePrice();
@@ -1375,6 +1403,7 @@ document.addEventListener("change", function (e) {
   api("console-settings", { workspace_id: t.value }).then(function () { M.con = null; M.finCon = null; render(); loadConsole(true); if (M.fin) loadFinance(); toast("Workspace saved."); }).catch(function () { toast("Couldn’t save the workspace."); });
 });
 document.addEventListener("input", function (e) {
+  if (e.target.id === "nf-uq") { M.nfUq = e.target.value; clearTimeout(M.nfUqT); M.nfUqT = setTimeout(function () { nfRead(); nfLoadUsers(); }, 300); return; }
   if (/^nf-(title|body|url|audv)$/.test(e.target.id)) { nfRead(); M.nfAsk = false; nfPrevShow(); var ln = $("nf-len"); if (ln) ln.textContent = nf().body.length; if (e.target.id === "nf-audv") nfCount(); return; }
   if (e.target.classList && e.target.classList.contains("idq")) { M.idq = M.idq || {}; M.idq[e.target.dataset.i] = e.target.value; var i0 = e.target.dataset.i; render(); var el = document.querySelector('.idq[data-i="' + i0 + '"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
   if (e.target.id === "d-q" && M.detail) { M.detail.q = e.target.value; M.focus = "d-q"; render(); }
@@ -1386,12 +1415,18 @@ document.addEventListener("click", function (e) {
   var t = e.target.closest("[data-p],[data-a]"); if (!t) { if (M.dd) { M.dd = false; render(); } return; }
   if (t.dataset.p) { e.preventDefault(); M.detail = null; goPage(t.dataset.p, t.dataset.sec); return; }
   var a = t.dataset.a;
-  if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); return; }
+  if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); if (t.dataset.v === "users" && !M.nfUsers) nfLoadUsers(); return; }
+  if (a === "nf-pick") { nfRead(); var pk = nf().picked; if (t.checked) pk[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); else delete pk[t.dataset.id]; M.nfAsk = false; var sy = (t.closest("[style*='max-height:280px']") || {}).scrollTop; render(); var box = document.querySelector("[style*='max-height:280px']"); if (box && sy) box.scrollTop = sy; nfCount(); return; }
+  if (a === "nf-unpick") { nfRead(); delete nf().picked[t.dataset.id]; M.nfAsk = false; render(); nfCount(); return; }
+  if (a === "nf-pick-clear") { nfRead(); nf().picked = {}; M.nfAsk = false; render(); nfCount(); return; }
+  if (a === "nf-pick-all") { nfRead(); var pk2 = nf().picked, on2 = t.dataset.on === "1"; (M.nfUsers || []).forEach(function (u) { if (on2) pk2[u.id] = u.email || u.id.slice(0, 8); else delete pk2[u.id]; }); M.nfAsk = false; render(); nfCount(); return; }
+  if (a === "nf-uf") { nfRead(); M.nfUf = t.dataset.v; nfLoadUsers(); return; }
   if (a === "nf-img-del") { nfRead(); nf().image = null; render(); return; }
   if (a === "nf-cancel") { M.nfAsk = false; render(); return; }
   if (a === "nf-send") { nfSend(); return; }
   if (a === "nf-recall") { if (!confirm("Recall this notification? It disappears from everyone’s Notifications page. Phone alerts already shown stay on their phones.")) return; api("broadcast-recall", { id: t.dataset.id }).then(function () { toast("Recalled."); loadBroadcasts(); }).catch(function () { toast("Couldn’t recall it."); }); return; }
-  if (a === "nf-copy") { var bb = (M.bc || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (bb) { var lk = bb.link || "notifications", isP = NF_LINKS.some(function (x) { return x[0] === lk; }); M.nf = { title: bb.title, body: bb.body || "", link: isP ? lk : "url", url: isP ? "" : lk, aud: (bb.audience || {}).type || "all", audv: (bb.audience || {}).value || "", push: bb.push, image: bb.image_url, imgBusy: false }; M.nfAsk = false; render(); nfCount(); window.scrollTo(0, 0); } return; }
+  if (a === "nf-copy") { var bb = (M.bc || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (bb) { var lk = bb.link || "notifications", isP = NF_LINKS.some(function (x) { return x[0] === lk; }); M.nf = { title: bb.title, body: bb.body || "", link: isP ? lk : "url", url: isP ? "" : lk, aud: (bb.audience || {}).type || "all", audv: (bb.audience || {}).type === "users" ? "" : (bb.audience || {}).value || "", push: bb.push, image: bb.image_url, imgBusy: false, picked: {} };
+      if (M.nf.aud === "users") { String(bb.audience.value || "").split(",").filter(Boolean).forEach(function (id) { var u = (M.nfUsers || []).filter(function (x) { return x.id === id; })[0]; M.nf.picked[id] = u ? u.email : "User " + id.slice(0, 8); }); if (!M.nfUsers) nfLoadUsers(); } M.nfAsk = false; render(); nfCount(); window.scrollTo(0, 0); } return; }
   if (a === "price-new") { M.pedit = { isNew: true, country: "", name: "", currency: "", fx_to_myr: "", enabled: false, prices: {}, sort: 100 }; render(); return; }
   if (a === "price-edit") { var mm = ((M.prices || {}).markets || []).filter(function (x) { return x.country === t.dataset.c; })[0]; if (mm) { M.pedit = Object.assign({}, mm, { prices: pmap()[mm.country] || {} }); render(); setTimeout(function () { var el = $("f-price"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60); } return; }
   if (a === "price-cancel") { M.pedit = null; render(); return; }
