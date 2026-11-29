@@ -194,7 +194,7 @@ function loadProjects() {
   }).catch(function () {});
 }
 function switchTo(id) {
-  M.cur = id; M.dd = false; M.ov = M.coupons = M.audit = M.detail = null; M.created = null;
+  M.cur = id; M.dd = false; M.ov = M.coupons = M.audit = M.detail = M.bc = null; M.nfCnt = null; M.created = null;
   try { localStorage.setItem("moreeh_cur", id); } catch (e) {}
   if (["projects", "help"].indexOf(M.page) >= 0) M.page = "overview";
   M.idet = null; M.ai = M.ins = M.users = M.usel = M.udata = M.saf = M.sup = M.thr = null; M.supUnread = 0;
@@ -215,7 +215,7 @@ function vLogin(p) {
 }
 
 /* ---------- shell ---------- */
-var NAV = [["overview", "▦", "Overview"], ["insights", "◔", "Insights"], ["finance", "¤", "Finance"], ["users", "◉", "Users"], ["support", "✉", "Support"], ["safety", "⚑", "Safety review"], ["coupons", "◆", "Coupons"], ["audit", "≡", "Audit log"]];
+var NAV = [["overview", "▦", "Overview"], ["insights", "◔", "Insights"], ["finance", "¤", "Finance"], ["users", "◉", "Users"], ["support", "✉", "Support"], ["safety", "⚑", "Safety review"], ["coupons", "◆", "Coupons"], ["notify", "✦", "Notifications"], ["audit", "≡", "Audit log"]];
 function shell(body) {
   var p = proj(), m = me() || {};
   var nav = NAV.filter(function (x) { return x[0] === "overview" || x[0] === "audit" || (has(x[0]) && !(x[0] === "finance" && role() === "support")); }).map(function (x) {
@@ -496,15 +496,117 @@ function csv() {
   var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "jard-codes-" + new Date().toISOString().slice(0, 10) + ".csv"; a.click();
 }
 
+
+/* ---------- notifications (admin-written, sent to the app and phones) ---------- */
+var NF_LINKS = [["notifications", "Notifications page"], ["home", "Home"], ["new", "New check"], ["topup", "Top up / Plus"], ["inventory", "Inventory"], ["goals", "Goals"], ["url", "A web page…"]];
+var NF_AUD = [["all", "Everyone"], ["plus", "Plus members"], ["free", "Free users"], ["country", "One country"], ["user", "One person"]];
+function nf() { if (!M.nf) M.nf = { title: "", body: "", link: "notifications", url: "", aud: "all", audv: "", push: true, image: null, imgBusy: false }; return M.nf; }
+function nfRead() {
+  var f = nf(), v = function (id) { var e = $(id); return e ? e.value : null; };
+  if (!$("f-notify")) return f;
+  ["title", "body", "url", "audv"].forEach(function (k) { var x = v("nf-" + k); if (x != null) f[k] = x; });
+  var lk = v("nf-link"); if (lk) f.link = lk;
+  var pu = $("nf-push"); if (pu) f.push = pu.checked;
+  return f;
+}
+function nfAudience() { var f = nf(); return { type: f.aud, value: f.aud === "country" ? f.audv.trim().toUpperCase() : f.aud === "user" ? f.audv.trim() : null }; }
+function nfLink() { var f = nf(); return f.link === "url" ? f.url.trim() : f.link; }
+var nfT = null;
+function nfCount() {
+  clearTimeout(nfT); var key = JSON.stringify(nfAudience());
+  nfT = setTimeout(function () { M.nfCnt = null; nfCountShow(); api("broadcast-count", { audience: nfAudience() }).then(function (j) { if (JSON.stringify(nfAudience()) === key) { M.nfCnt = j; nfCountShow(); } }).catch(function () {}); }, 350);
+}
+function nfCountTxt() { var c = M.nfCnt; return !c ? "Counting…" : c.count === 0 ? "No one matches yet" : n(c.count) + (c.count === 1 ? " person" : " people") + " · " + n(c.phones) + (c.phones === 1 ? " phone" : " phones") + " with alerts on"; }
+function nfCountShow() { var e = $("nf-cnt"); if (e) e.textContent = nfCountTxt(); }
+function nfPreview() {
+  var f = nf(), t = f.title.trim() || "Your title", b = f.body.trim() || "Your message shows here.";
+  var img = f.image ? '<img src="' + esc(f.image) + '" alt="" style="display:block;width:100%;max-height:150px;object-fit:cover;border-radius:12px;margin-top:8px">' : "";
+  return '<span class="lab" style="margin-top:0">IN THE APP</span>' +
+    '<div style="background:#1A0B5C;border-radius:18px;padding:14px;color:#fff;display:flex;gap:12px;align-items:flex-start"><span style="flex:none;width:36px;height:36px;border-radius:18px;background:#D4FF3A;color:#1A0B5C;display:flex;align-items:center;justify-content:center;font-size:15px">🔔</span>' +
+    '<span style="flex:1;min-width:0"><b style="display:block;font-size:13.5px">' + esc(t) + '</b><span style="display:block;font-size:12.5px;color:rgba(255,255,255,.72);line-height:1.45;margin-top:2px;white-space:pre-wrap">' + esc(b) + "</span>" + img + '<span style="display:block;font-size:11px;color:rgba(255,255,255,.5);margin-top:6px">just now</span></span><span style="flex:none;width:8px;height:8px;border-radius:4px;background:#D4FF3A;margin-top:6px"></span></div>' +
+    (f.push ? '<span class="lab">ON THE PHONE</span><div style="background:#F1EFF8;border-radius:18px;padding:12px 14px"><div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#6B6290"><span style="width:16px;height:16px;border-radius:5px;background:#5B2EFF;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center">C</span>Cuidella · now</div>' +
+      '<b style="display:block;font-size:13px;margin-top:6px">' + esc(t) + '</b><span style="display:block;font-size:12.5px;color:#3D3566;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">' + esc(b) + "</span>" + img + "</div>" +
+      '<p class="ks" style="margin:8px 0 0">Phones show the picture when the notification is expanded.</p>' : "");
+}
+function nfPrevShow() { var e = $("nf-prev"); if (e) e.innerHTML = nfPreview(); }
+function vNotify() {
+  var f = nf(), cm = canManage(), list = M.bc;
+  var aud = NF_AUD.map(function (x) { return '<button type="button" class="b' + (f.aud === x[0] ? " on" : "") + '" data-a="nf-aud" data-v="' + x[0] + '">' + x[1] + "</button>"; }).join("");
+  var audIn = f.aud === "country" ? '<input class="in" id="nf-audv" maxlength="2" placeholder="Country code, e.g. MY" style="margin-top:8px;text-transform:uppercase;width:220px" value="' + esc(f.audv) + '">' : f.aud === "user" ? '<input class="in" id="nf-audv" type="email" placeholder="Their sign-in email" style="margin-top:8px" value="' + esc(f.audv) + '">' : "";
+  var imgBox = f.image ? '<div style="position:relative;margin-top:2px"><img src="' + esc(f.image) + '" alt="Notification picture" style="display:block;width:100%;max-height:180px;object-fit:cover;border-radius:14px;border:1px solid #DDD6F5"><button type="button" class="b s" data-a="nf-img-del" style="position:absolute;top:8px;right:8px">Remove</button></div>'
+    : '<label for="nf-file" class="nfdrop" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:110px;border:1.5px dashed #C9BFF0;border-radius:14px;background:#FAF9FE;cursor:pointer;color:#5B2EFF;font-weight:700;font-size:13px">' + (f.imgBusy ? "Uploading…" : "＋ Add a picture") + '<span class="ks" style="font-weight:500">JPG, PNG or WebP · resized to 1200 px</span></label>';
+  var form = '<form class="card" id="f-notify" style="padding:20px"><b style="font-size:16px">New notification</b>' +
+    '<label class="lab" for="nf-title">TITLE</label><input class="in" id="nf-title" maxlength="80" placeholder="e.g. Deep Check Ultra is here" value="' + esc(f.title) + '">' +
+    '<label class="lab" for="nf-body">MESSAGE</label><textarea class="in" id="nf-body" maxlength="500" rows="4" placeholder="Keep it short. Phones show about two lines." style="height:auto;padding:10px 12px;resize:vertical;font:inherit">' + esc(f.body) + "</textarea>" +
+    '<div class="ks" style="text-align:right"><span id="nf-len">' + f.body.length + "</span> / 500</div>" +
+    '<span class="lab">PICTURE (optional)</span>' + imgBox + '<input id="nf-file" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">' +
+    '<div class="row2"><div style="flex:1"><label class="lab" for="nf-link">TAPPING IT OPENS</label><select class="in" id="nf-link">' + NF_LINKS.map(function (x) { return '<option value="' + x[0] + '"' + (f.link === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></div></div>" +
+    (f.link === "url" ? '<input class="in" id="nf-url" type="url" placeholder="https://aurocene.com/…" style="margin-top:8px" value="' + esc(f.url) + '">' : "") +
+    '<span class="lab">SEND TO</span><div class="seg" style="flex-wrap:wrap">' + aud + "</div>" + audIn +
+    '<div class="ks" style="margin-top:8px" id="nf-cnt">' + nfCountTxt() + "</div>" +
+    '<label class="chk" style="margin-top:12px"><input type="checkbox" id="nf-push"' + (f.push ? " checked" : "") + ">Also send to phones as a push alert" + (list && M.bcPush === false ? ' <span class="tag" style="margin-left:auto;background:#FFF1E0;color:#7A4400">phone alerts not set up</span>' : "") + "</label>" +
+    (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
+    (M.nfAsk ? '<div style="margin-top:14px;padding:14px;border-radius:14px;background:#F4F2FB"><b>Send to ' + (M.nfCnt ? n(M.nfCnt.count) : "?") + (M.nfCnt && M.nfCnt.count === 1 ? " person" : " people") + "?</b><div class=\"ks\" style=\"margin-top:2px\">It appears in their Notifications right away" + (f.push ? " and on phones with alerts on" : "") + ". You can recall it from the app later, but phone alerts already shown can’t be taken back.</div>" +
+      '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="b p" data-a="nf-send"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Sending…" : "Yes, send it") + '</button><button type="button" class="b" data-a="nf-cancel">Cancel</button></div></div>'
+      : '<button class="b p" style="width:100%;margin-top:14px;height:42px"' + (cm ? "" : " disabled") + ">" + (cm ? "Review and send" : "Only owners and admins can send") + "</button>") + "</form>";
+  var rows = !list ? '<tr><td colspan="6" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="6" class="sub">Nothing sent yet.</td></tr>' : list.map(function (b) {
+    var a = b.audience || {}, al = (NF_AUD.filter(function (x) { return x[0] === a.type; })[0] || ["", a.type])[1] + (a.value ? " · " + a.value : "");
+    var st = b.status === "recalled" ? '<span class="tag" style="background:#F1EFF8;color:#6B6290">Recalled</span>' : b.status === "sending" ? '<span class="tag" style="background:#FFF1E0;color:#7A4400">Sending</span>' : '<span class="tag done">Sent</span>';
+    return "<tr><td>" + when(b.created_at) + '</td><td style="max-width:300px"><div style="display:flex;gap:10px;align-items:center">' + (b.image_url ? '<img src="' + esc(b.image_url) + '" alt="" style="width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none">' : "") + '<span style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(b.title) + '</b><span class="ks" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(b.body) + "</span></span></div></td><td>" + esc(al) + "</td><td>" + n(b.recipients) + (b.opened != null && b.recipients ? ' <span class="ks">· ' + Math.round(b.opened / b.recipients * 100) + "% opened</span>" : "") + "</td><td>" + (b.push ? n(b.pushed) : "—") + "</td><td>" + st +
+      (b.status === "sent" && cm ? ' <button class="b s r" data-a="nf-recall" data-id="' + b.id + '">Recall</button>' : "") + ' <button class="b s" data-a="nf-copy" data-id="' + b.id + '">Reuse</button></td></tr>';
+  }).join("");
+  return '<h1 class="h">Notifications</h1><div class="sub">Write an announcement and send it to Cuidella users. It lands in their Notifications page and, if they allow it, on their phone.</div>' +
+    '<div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:16px"><div style="flex:1;min-width:440px;max-width:620px">' + form + '</div><div class="card" style="width:340px;padding:20px;position:sticky;top:20px" id="nf-prev">' + nfPreview() + "</div></div>" +
+    '<h2 style="font-size:16px;margin:26px 0 0">Sent</h2><div class="card" style="margin-top:10px;overflow:auto"><table class="tb"><tr><th>When</th><th>Notification</th><th>To</th><th>In the app</th><th>Phones</th><th></th></tr>' + rows + "</table></div>";
+}
+function loadBroadcasts() { return api("broadcasts").then(function (j) { M.bc = j.broadcasts || []; M.bcPush = j.push_ready; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load sent notifications."); }); }
+var NFERR = { no_title: "Add a title.", bad_audience: "Check who it goes to: a 2-letter country code or a full email.", bad_link: "Web links must start with https://", bad_image: "That picture didn’t upload. Try another.", not_allowed: "Your role can’t send notifications." };
+function nfAsk() {
+  var f = nfRead(); M.err = "";
+  if (!f.title.trim()) M.err = NFERR.no_title;
+  else if (f.link === "url" && !/^https:\/\/\S+\.\S+/.test(f.url.trim())) M.err = NFERR.bad_link;
+  else if (f.aud === "country" && !/^[A-Za-z]{2}$/.test(f.audv.trim())) M.err = NFERR.bad_audience;
+  else if (f.aud === "user" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.audv.trim())) M.err = NFERR.bad_audience;
+  else if (f.imgBusy) M.err = "Wait for the picture to finish uploading.";
+  else if (M.nfCnt && M.nfCnt.count === 0) M.err = "No one matches this audience.";
+  else M.nfAsk = true;
+  render();
+}
+function nfSend() {
+  var f = nfRead(); M.busy = true; render();
+  api("broadcast-send", { title: f.title, body: f.body, image_url: f.image, link: nfLink(), audience: nfAudience(), push: f.push }).then(function (j) {
+    M.busy = false; M.nfAsk = false; M.nf = null; nf().aud = f.aud; nf().audv = f.audv;
+    toast("Sent to " + n(j.recipients) + (j.recipients === 1 ? " person" : " people") + (f.push ? " · " + n(j.pushed) + " phone alerts" : "") + ".");
+    loadBroadcasts(); render();
+  }).catch(function (e) { M.busy = false; M.nfAsk = false; M.err = NFERR[e && e.error] || "Couldn’t send it (" + ((e && e.error) || "error") + ")."; render(); });
+}
+// Shrinks the picture in the browser (longest side 1200 px, JPEG) before uploading, so phones load it fast.
+function nfImage(file) {
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Use a JPG, PNG or WebP picture."); return; }
+  var f = nf(); nfRead(); f.imgBusy = true; render();
+  var img = new Image(), url = URL.createObjectURL(file);
+  img.onload = function () {
+    var k = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    api("broadcast-image", { data: c.toDataURL("image/jpeg", 0.85) }).then(function (j) { f.imgBusy = false; f.image = j.url; render(); })
+      .catch(function (e) { f.imgBusy = false; render(); toast(e && e.error === "too_large" ? "That picture is too big." : "Couldn’t upload the picture."); });
+  };
+  img.onerror = function () { f.imgBusy = false; URL.revokeObjectURL(url); render(); toast("Couldn’t read that picture."); };
+  img.src = url;
+}
+
 /* ---------- audit ---------- */
 var ACT = { "ai.settings": "Changed AI budgets / ticket price", "finance.settings": "Changed finance settings", "user.add_tickets": "Added tickets", "user.remove_tickets": "Removed tickets", "user.give_plus": "Gave J@rd Plus", "user.end_plus": "Ended J@rd Plus", "user.hold": "Paused checks", "user.unhold": "Lifted hold", "user.suspend": "Suspended account", "user.unsuspend": "Unsuspended account", "user.reset_login": "Sent password reset", "user.note": "Added note", "user.delete": "Deleted account",
-  "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
+  "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
 function vAudit() {
   var a = M.audit, myId = M.uid && M.uid[M.cur];
   return '<h1 class="h">Audit log</h1><div class="sub">Every admin action in ' + esc(proj().name) + ', newest first.</div><div class="card" style="margin-top:16px"><table class="tb"><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>' +
     (!a ? '<tr><td colspan="4" class="sub">Loading…</td></tr>' : !a.length ? '<tr><td colspan="4" class="sub">Nothing yet.</td></tr>' : a.map(function (x) {
       var d = x.detail || {};
-      return "<tr><td>" + when(x.created_at) + "</td><td>" + (x.admin_id && x.admin_id === myId ? "You" : esc(String(x.admin_id || "").slice(0, 8))) + "</td><td>" + esc(ACT[x.action] || x.action) + '</td><td class="ks">' + esc([d.email, d.name, d.campaign, d.codes ? d.codes + " code(s)" : "", d.tickets ? "+" + d.tickets + " ◆" : "", d.n ? (d.n > 0 ? "+" : "") + d.n + " ◆" : "", d.plus_days ? d.plus_days + " d Plus" : "", d.days ? d.days + " d Plus" : "", d.status, d.reason, d.note].filter(Boolean).join(" · ")) + "</td></tr>";
+      return "<tr><td>" + when(x.created_at) + "</td><td>" + (x.admin_id && x.admin_id === myId ? "You" : esc(String(x.admin_id || "").slice(0, 8))) + "</td><td>" + esc(ACT[x.action] || x.action) + '</td><td class="ks">' + esc([d.email, d.name, d.title, d.recipients != null ? n(d.recipients) + " people" : "", d.campaign, d.codes ? d.codes + " code(s)" : "", d.tickets ? "+" + d.tickets + " ◆" : "", d.n ? (d.n > 0 ? "+" : "") + d.n + " ◆" : "", d.plus_days ? d.plus_days + " d Plus" : "", d.days ? d.days + " d Plus" : "", d.status, d.reason, d.note].filter(Boolean).join(" · ")) + "</td></tr>";
     }).join("")) + "</table></div>";
 }
 
@@ -1210,7 +1312,7 @@ function render() {
   else if (!c || c.state === "checking") body = '<div class="connl"><div class="mload"><span></span><span></span><span></span></div><p class="sub" style="margin:0">Connecting to ' + esc(p.name) + "…</p></div>";
   else if (c.state === "signin") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:520px"><b>Sign in to this project</b><p class="ks">Each app has its own admin login.</p><button class="b p" data-a="signin" data-id="' + esc(p.id) + '">Sign in to ' + esc(p.name) + "</button></div>";
   else if (c.state === "error") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT[c.code] || c.code) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="trouble">Troubleshooting</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button><button class="b" data-a="signin" data-id="' + esc(p.id) + '">Sign in with another account</button></div></div>';
-  else body = M.page === "coupons" && has("coupons") ? vCoupons() : M.page === "audit" ? vAudit() : M.page === "insights" && has("insights") ? vInsights() : /^ins:/.test(M.page) && has("insights") ? vInsDetail(M.page.slice(4)) : /^fin/.test(M.page) && has("finance") ? vFinance() : M.page === "users" && has("users") ? vUsers() : M.page === "safety" && has("safety") ? vSafety() : M.page === "support" && has("support") ? vSupport() : vOverview();
+  else body = M.page === "coupons" && has("coupons") ? vCoupons() : M.page === "notify" && has("notify") ? vNotify() : M.page === "audit" ? vAudit() : M.page === "insights" && has("insights") ? vInsights() : /^ins:/.test(M.page) && has("insights") ? vInsDetail(M.page.slice(4)) : /^fin/.test(M.page) && has("finance") ? vFinance() : M.page === "users" && has("users") ? vUsers() : M.page === "safety" && has("safety") ? vSafety() : M.page === "support" && has("support") ? vSupport() : vOverview();
   r.innerHTML = shell(body);
   if (M.focus) { var f = $(M.focus); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } M.focus = null; }
 }
@@ -1223,7 +1325,7 @@ function goPage(p, sec) {
   if (p === "fin:prices") { M.pedit = null; loadPrices(); }
   M.page = p; M.err = ""; M.dd = false; render();
   var c = M.conn[M.cur];
-  if (c && c.state === "ok") { if (p === "overview") loadOverview(); if (p === "coupons") loadCoupons(); if (p === "audit") loadAudit(); if (p === "insights") loadInsights(); if (/^ins:/.test(p)) { if (!M.ins) loadInsights(); else if (p === "ins:ai" && has("ai_usage")) loadAi(); M.idet = null; loadInsDetail(p.slice(4)); } if (/^fin/.test(p)) { if (!M.fin) loadFinance(); M.navOpen = M.navOpen || {}; M.navOpen.finance = true; } if (/^ins/.test(p)) { M.navOpen = M.navOpen || {}; M.navOpen.insights = true; } if (p === "users") { M.usel = null; loadUsers(); } if (p === "safety") loadSafety(); if (p === "support") loadSupport(); }
+  if (c && c.state === "ok") { if (p === "overview") loadOverview(); if (p === "coupons") loadCoupons(); if (p === "notify") { loadBroadcasts(); nfCount(); } if (p === "audit") loadAudit(); if (p === "insights") loadInsights(); if (/^ins:/.test(p)) { if (!M.ins) loadInsights(); else if (p === "ins:ai" && has("ai_usage")) loadAi(); M.idet = null; loadInsDetail(p.slice(4)); } if (/^fin/.test(p)) { if (!M.fin) loadFinance(); M.navOpen = M.navOpen || {}; M.navOpen.finance = true; } if (/^ins/.test(p)) { M.navOpen = M.navOpen || {}; M.navOpen.insights = true; } if (p === "users") { M.usel = null; loadUsers(); } if (p === "safety") loadSafety(); if (p === "support") loadSupport(); }
   if (p === "projects") M.projects.forEach(function (q) { if (!M.conn[q.id]) connect(q); });
   if (sec) setTimeout(function () { var el = $("h-" + sec); if (el) el.scrollIntoView({ behavior: "smooth" }); }, p === "help" ? 30 : 120);
 }
@@ -1256,6 +1358,7 @@ document.addEventListener("submit", function (e) {
     });
   }
   if (f.id === "f-coupon") createCoupon();
+  if (f.id === "f-notify") { nfRead(); nfAsk(); }
   if (f.id === "f-ai") saveAi();
   if (f.id === "f-fin") saveFin();
   if (f.id === "f-price") savePrice();
@@ -1265,10 +1368,14 @@ document.addEventListener("submit", function (e) {
   if (f.id === "f-proj") saveProject();
 });
 document.addEventListener("change", function (e) {
+  if (e.target.id === "nf-file") { nfImage(e.target.files && e.target.files[0]); e.target.value = ""; return; }
+  if (e.target.id === "nf-link") { nfRead(); render(); return; }
+  if (e.target.id === "nf-push") { nfRead(); nfPrevShow(); return; }
   var t = e.target; if (!t || !t.dataset || t.dataset.a !== "con-ws") return;
   api("console-settings", { workspace_id: t.value }).then(function () { M.con = null; M.finCon = null; render(); loadConsole(true); if (M.fin) loadFinance(); toast("Workspace saved."); }).catch(function () { toast("Couldn’t save the workspace."); });
 });
 document.addEventListener("input", function (e) {
+  if (/^nf-(title|body|url|audv)$/.test(e.target.id)) { nfRead(); M.nfAsk = false; nfPrevShow(); var ln = $("nf-len"); if (ln) ln.textContent = nf().body.length; if (e.target.id === "nf-audv") nfCount(); return; }
   if (e.target.classList && e.target.classList.contains("idq")) { M.idq = M.idq || {}; M.idq[e.target.dataset.i] = e.target.value; var i0 = e.target.dataset.i; render(); var el = document.querySelector('.idq[data-i="' + i0 + '"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
   if (e.target.id === "d-q" && M.detail) { M.detail.q = e.target.value; M.focus = "d-q"; render(); }
   if (e.target.id === "p-url" && M.pform) { var u = e.target.value.trim().replace(/\/+$/, ""); var api$ = $("p-api"); if (api$ && (!api$.value || /\/functions\/v1\/moreeh$/.test(api$.value))) api$.value = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(u) ? u + "/functions/v1/moreeh" : api$.value; }
@@ -1279,6 +1386,12 @@ document.addEventListener("click", function (e) {
   var t = e.target.closest("[data-p],[data-a]"); if (!t) { if (M.dd) { M.dd = false; render(); } return; }
   if (t.dataset.p) { e.preventDefault(); M.detail = null; goPage(t.dataset.p, t.dataset.sec); return; }
   var a = t.dataset.a;
+  if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); return; }
+  if (a === "nf-img-del") { nfRead(); nf().image = null; render(); return; }
+  if (a === "nf-cancel") { M.nfAsk = false; render(); return; }
+  if (a === "nf-send") { nfSend(); return; }
+  if (a === "nf-recall") { if (!confirm("Recall this notification? It disappears from everyone’s Notifications page. Phone alerts already shown stay on their phones.")) return; api("broadcast-recall", { id: t.dataset.id }).then(function () { toast("Recalled."); loadBroadcasts(); }).catch(function () { toast("Couldn’t recall it."); }); return; }
+  if (a === "nf-copy") { var bb = (M.bc || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (bb) { var lk = bb.link || "notifications", isP = NF_LINKS.some(function (x) { return x[0] === lk; }); M.nf = { title: bb.title, body: bb.body || "", link: isP ? lk : "url", url: isP ? "" : lk, aud: (bb.audience || {}).type || "all", audv: (bb.audience || {}).value || "", push: bb.push, image: bb.image_url, imgBusy: false }; M.nfAsk = false; render(); nfCount(); window.scrollTo(0, 0); } return; }
   if (a === "price-new") { M.pedit = { isNew: true, country: "", name: "", currency: "", fx_to_myr: "", enabled: false, prices: {}, sort: 100 }; render(); return; }
   if (a === "price-edit") { var mm = ((M.prices || {}).markets || []).filter(function (x) { return x.country === t.dataset.c; })[0]; if (mm) { M.pedit = Object.assign({}, mm, { prices: pmap()[mm.country] || {} }); render(); setTimeout(function () { var el = $("f-price"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60); } return; }
   if (a === "price-cancel") { M.pedit = null; render(); return; }
