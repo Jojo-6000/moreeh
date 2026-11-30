@@ -153,6 +153,8 @@ var HOME = {
   publishable_key: "sb_publishable_YKx3A2YLokGQkg5sWPF9-Q_qLt-s-t6",   // publishable key: safe in a web page
   api_url: "https://joiqrksolnlkhkedsqly.supabase.co/functions/v1/moreeh"
 };
+try { var hp0 = JSON.parse(localStorage.getItem("moreeh_home") || "null"); if (hp0 && hp0.name) { HOME.name = hp0.name; if (hp0.color) HOME.color = hp0.color; } } catch (e) {}
+function applyHome(h) { if (!h || !h.name) return; HOME.name = h.name; if (/^#[0-9a-fA-F]{6}$/.test(h.color || "")) HOME.color = h.color; try { localStorage.setItem("moreeh_home", JSON.stringify({ name: HOME.name, color: HOME.color })); } catch (e) {} }
 var M = {
   projects: [HOME], cur: "home", conn: {}, page: "overview", ov: null, coupons: null, audit: null, detail: null, dd: false,
   pform: null, login: null, busy: false, err: "",
@@ -199,6 +201,7 @@ function me() { var c = M.conn[M.cur]; return c && c.state === "ok" ? c.me : nul
 function has(f) { var m = me(); return !!(m && (m.features || []).indexOf(f) >= 0); }
 function loadProjects() {
   return api("projects", {}, HOME).then(function (j) {
+    applyHome(j.home);
     M.projects = [HOME].concat((j.projects || []).map(function (p) { return Object.assign({}, p, { id: p.id }); }));
     if (!M.projects.some(function (p) { return p.id === M.cur; })) M.cur = "home";
     render();
@@ -334,7 +337,7 @@ function vProjects() {
       '<div class="ks" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(host) + "</div></div></div>" +
       '<div style="margin-top:12px">' + connLine(p) + "</div>" +
       '<div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap"><button class="b s p" data-a="switch" data-id="' + esc(p.id) + '">Open</button><button class="b s" data-a="test" data-id="' + esc(p.id) + '">Test connection</button>' +
-      (p.home ? "" : '<button class="b s" data-a="edit-proj" data-id="' + esc(p.id) + '">Edit</button>' + (owner ? '<button class="b s r" data-a="del-proj" data-id="' + esc(p.id) + '">Remove</button>' : "")) + "</div></div>";
+      '<button class="b s" data-a="edit-proj" data-id="' + esc(p.id) + '">Edit</button>' + (p.home || !owner ? "" : '<button class="b s r" data-a="del-proj" data-id="' + esc(p.id) + '">Remove</button>') + "</div></div>";
   }).join("");
   return '<div style="display:flex;justify-content:space-between;align-items:center"><div><h1 class="h">Projects</h1><div class="sub">Every app Moreeh manages. Each one keeps its own users and data.</div></div>' +
     '<div style="display:flex;gap:8px"><button class="b" data-p="help">How to connect an app</button><button class="b l" data-a="new-proj">+ Add project</button></div></div>' +
@@ -343,26 +346,34 @@ function vProjects() {
 function vProjectForm() {
   var f = M.pform;
   return '<form class="card" id="f-proj" style="margin-top:16px;max-width:720px"><b style="font-size:16px">' + (f.id ? "Edit project" : "Add a project") + '</b>' +
-    '<p class="ks" style="margin:4px 0 0">You’ll find these in the app’s Supabase dashboard → Project Settings → API Keys. <a href="#" data-p="help" data-sec="connect">Step-by-step guide</a></p>' +
+    (f.home ? '<p class="ks" style="margin:4px 0 0">This is Moreeh’s home project. You can change its name and colour; its connection details are built into Moreeh.</p>' : '<p class="ks" style="margin:4px 0 0">You’ll find these in the app’s Supabase dashboard → Project Settings → API Keys. <a href="#" data-p="help" data-sec="connect">Step-by-step guide</a></p>') +
     '<div class="row2"><div><label class="lab" for="p-name">NAME</label><input class="in" id="p-name" maxlength="60" placeholder="e.g. My second app" value="' + esc(f.name || "") + '"></div>' +
     '<div><span class="lab">COLOUR</span><div class="sw">' + COLORS.map(function (c) { return '<button type="button" data-a="pcolor" data-c="' + c + '" class="' + (f.color === c ? "on" : "") + '" style="background:' + c + '" aria-label="Colour ' + c + '"></button>'; }).join("") + "</div></div></div>" +
-    '<label class="lab" for="p-url">SUPABASE PROJECT URL<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-url">?</button><span class="tipbox" role="tooltip" id="tip-url"><b>Where to find it</b><ol><li>Open the project in <b>supabase.com/dashboard</b>.</li><li>Go to <b>Project Settings → Data API</b>.</li><li>Copy the <b>Project URL</b>, e.g. <code>https://abcdefgh.supabase.co</code></li></ol></span></span></label><input class="in" id="p-url" placeholder="https://abcdefgh.supabase.co" value="' + esc(f.supabase_url || "") + '">' +
+    (f.home ? "" : '<label class="lab" for="p-url">SUPABASE PROJECT URL<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-url">?</button><span class="tipbox" role="tooltip" id="tip-url"><b>Where to find it</b><ol><li>Open the project in <b>supabase.com/dashboard</b>.</li><li>Go to <b>Project Settings → Data API</b>.</li><li>Copy the <b>Project URL</b>, e.g. <code>https://abcdefgh.supabase.co</code></li></ol></span></span></label><input class="in" id="p-url" placeholder="https://abcdefgh.supabase.co" value="' + esc(f.supabase_url || "") + '">' +
     '<label class="lab" for="p-key">PUBLISHABLE KEY (starts with sb_publishable_ or is the “anon” key)<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-key">?</button><span class="tipbox" role="tooltip" id="tip-key"><b>Where to find it</b><ol><li>In the same project, go to <b>Project Settings → API Keys</b>.</li><li>Copy the <b>Publishable key</b>, which starts with <code>sb_publishable_</code>.</li><li>Older projects: use the <b>anon public</b> key on the Legacy API Keys tab.</li></ol>Never use a <code>sb_secret_</code> or <b>service_role</b> key: Moreeh refuses them.</span></span></label><input class="in" id="p-key" placeholder="sb_publishable_…" value="' + esc(f.publishable_key || "") + '">' +
     '<div class="callout warn">Never paste the <b>secret</b> or <b>service_role</b> key here. Moreeh refuses it.</div>' +
     '<label class="lab" for="p-api">MOREEH API URL (the connector function)<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-api">?</button><span class="tipbox" role="tooltip" id="tip-api"><b>What it is</b><br>Your project URL followed by <code>/functions/v1/moreeh</code>. It’s filled in for you.<ol><li>It only works once that project has the <b>moreeh</b> connector function installed (Supabase → <b>Edge Functions</b> should list <code>moreeh</code>).</li><li>Your login email must also be an admin in that project.</li></ol></span></span></label><input class="in" id="p-api" placeholder="https://abcdefgh.supabase.co/functions/v1/moreeh" value="' + esc(f.api_url || "") + '">' +
     '<div class="ks" style="margin-top:4px">Filled in for you from the project URL. Change it only if you named the function differently.</div>' +
-    '<span class="lab">TYPE</span><div class="seg"><button type="button" class="b' + (f.env !== "test" ? " on" : "") + '" data-a="penv" data-v="production">Production</button><button type="button" class="b' + (f.env === "test" ? " on" : "") + '" data-a="penv" data-v="test">Test</button></div>' +
+    '<span class="lab">TYPE</span><div class="seg"><button type="button" class="b' + (f.env !== "test" ? " on" : "") + '" data-a="penv" data-v="production">Production</button><button type="button" class="b' + (f.env === "test" ? " on" : "") + '" data-a="penv" data-v="test">Test</button></div>') +
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
-    '<div style="display:flex;gap:8px;margin-top:16px"><button type="button" class="b" data-a="cancel-proj">Cancel</button><button class="b p" type="submit"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Saving…" : "Save and connect") + "</button></div></form>";
+    '<div style="display:flex;gap:8px;margin-top:16px"><button type="button" class="b" data-a="cancel-proj">Cancel</button><button class="b p" type="submit"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Saving…" : f.home ? "Save" : f.id ? "Save changes" : "Save and connect") + "</button></div></form>";
 }
 function readProj() {
   var f = M.pform; if (!f || !$("f-proj")) return f;
-  f.name = $("p-name").value.trim(); f.supabase_url = $("p-url").value.trim().replace(/\/+$/, ""); f.publishable_key = $("p-key").value.trim(); f.api_url = $("p-api").value.trim();
+  f.name = $("p-name").value.trim(); if (f.home) return f;
+  f.supabase_url = $("p-url").value.trim().replace(/\/+$/, ""); f.publishable_key = $("p-key").value.trim(); f.api_url = $("p-api").value.trim();
   return f;
 }
 var PERR = { bad_name: "Give the project a name.", bad_url: "The project URL should look like https://abcdefgh.supabase.co", bad_key: "That isn’t a publishable key. Use the publishable (or anon) key, never the secret key.", bad_api: "The Moreeh API URL must start with https://", not_allowed: "Your role can’t change projects." };
 function saveProject() {
   var f = readProj();
+  if (f.home) {
+    if (!f.name) { M.err = PERR.bad_name; render(); return; }
+    M.busy = true; M.err = ""; render();
+    api("home-save", { name: f.name, color: f.color }, HOME).then(function (j) { M.busy = false; M.pform = null; applyHome(j.home); toast("Renamed to " + HOME.name + "."); render(); })
+      .catch(function (e) { M.busy = false; M.err = PERR[e && e.error] || "Couldn’t save."; render(); });
+    return;
+  }
   M.busy = true; M.err = ""; render();
   api("project-save", { project: f }, HOME).then(function (j) {
     M.busy = false; M.pform = null;
