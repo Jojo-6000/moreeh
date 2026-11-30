@@ -628,7 +628,7 @@ function nfImage(file) {
 
 /* ---------- audit ---------- */
 var ACT = { "ai.settings": "Changed AI budgets / ticket price", "finance.settings": "Changed finance settings", "user.add_tickets": "Added tickets", "user.remove_tickets": "Removed tickets", "user.give_plus": "Gave J@rd Plus", "user.end_plus": "Ended J@rd Plus", "user.hold": "Paused checks", "user.unhold": "Lifted hold", "user.suspend": "Suspended account", "user.unsuspend": "Unsuspended account", "user.reset_login": "Sent password reset", "user.note": "Added note", "user.delete": "Deleted account",
-  "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
+  "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "report.status": "Changed a report’s status", "report.refund": "Refunded a reported check", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
 function vAudit() {
   var a = M.audit, myId = M.uid && M.uid[M.cur];
   return '<h1 class="h">Audit log</h1><div class="sub">Every admin action in ' + esc(proj().name) + ', newest first.</div><div class="card" style="margin-top:16px"><table class="tb"><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>' +
@@ -952,7 +952,7 @@ function vUser() {
   return back + '<div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap"><h1 class="h">' + esc(u.email || "User") + "</h1>" + ustatus({ hold: susp ? "suspend" : held ? "hold" : null }) + (plus ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus until ' + day(u.plan_until) + "</span>" : "") + "</div>" +
     '<div class="sub">' + esc([u.name, u.currency, u.lang, "joined " + day(u.created_at)].filter(Boolean).join(" · ")) + ' · User ID ' + (u.id ? uidCell(u.id) : "—") + '</div>' +
     '<div class="kpis">' + kcard("Tickets", n(d.tickets) + " ◆", "current balance") + kcard("Checks", n(c.checks), n(c.deep) + " deep") + kcard("Items", n(c.items), n(c.watches) + " on wishlist") + kcard("Sessions", n(c.sessions_30d), "last 30 days") +
-    kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + "</div>" + userEcon(d.econ) +
+    kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + "</div>" + userEcon(d.econ) + userReports(d) +
     '<div class="g2" style="margin-top:14px;align-items:start"><div style="display:flex;flex-direction:column;gap:14px">' + actions + notes + threads + '</div><div style="display:flex;flex-direction:column;gap:14px">' + ledger + userNotifs(d) + hist + "</div></div>";
 }
 // One user's money and usage: revenue, cost, profit, AI cost per ticket, check types, promotions, time in the app.
@@ -1065,14 +1065,14 @@ var STOPIC = { payments: "Payments & refunds", tickets: "Tickets", wrong_check: 
 function supTag(st) { return st === "open" ? '<span class="tag" style="background:#FFE3B0;color:#7A4400">Needs reply</span>' : st === "waiting" ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Waiting for user</span>' : '<span class="tag done">Solved</span>'; }
 function vSupport() {
   var s = M.sup || {}, d = s.data, st = s.status || "open", cnt = (d && d.counts) || {};
-  var tabs = [["open", "Needs reply"], ["waiting", "Waiting for user"], ["solved", "Solved"], ["all", "All"]].map(function (t) {
+  var tabs = [["reports", "Reports"], ["open", "Needs reply"], ["waiting", "Waiting for user"], ["solved", "Solved"], ["all", "All"]].map(function (t) {
     var c = t[0] === "all" ? "" : " " + n(cnt[t[0]] || 0);
     return '<button class="b' + (st === t[0] ? " on" : "") + '" data-a="sup-tab" data-v="' + t[0] + '">' + t[1] + c + "</button>";
   }).join("");
   var list = !d ? '<p class="sub">Loading…</p>' : !(d.threads || []).length ? '<p class="ks" style="padding:8px">Nothing here.</p>' : d.threads.map(function (t) {
     var on = M.thr && M.thr.id === t.id;
     return '<button class="th' + (on ? " on" : "") + '" data-a="open-thread" data-id="' + esc(t.id) + '"><div style="display:flex;gap:6px;align-items:center">' + (t.admin_unread ? '<span class="pdot" style="background:#5B2EFF"></span>' : "") + '<b style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t.email || "user") + '</b><span class="ks">' + ago(t.updated_at) + "</span></div>" +
-      '<div style="font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t.subject || STOPIC[t.topic]) + '</div><div class="ks" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(STOPIC[t.topic] || t.topic) + " · " + esc(t.last || "") + "</div></button>";
+      '<div style="font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (t.kind === "report" ? '<span class="tag" style="background:#FFE9E5;color:#8A1C0A;margin-right:6px">R-' + esc(t.report_no) + "</span>" : "") + esc(t.subject || STOPIC[t.topic]) + '</div><div class="ks" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(STOPIC[t.topic] || t.topic) + " · " + esc(t.last || "") + "</div></button>";
   }).join("");
   return '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h1 class="h">Support</h1><div class="sub">Messages from Help &amp; support in the app. Replies show up in the user’s app with a notification.</div></div><div class="seg">' + tabs + "</div></div>" +
     '<div class="sup"><div class="card thl">' + list + "</div>" + vThread() + "</div>";
@@ -1084,12 +1084,13 @@ function vThread() {
   var th = t.data.thread || {}, u = t.data.user || {}, meta = th.meta || {};
   var msgs = (t.data.messages || []).map(function (m) {
     var me2 = m.sender === "admin";
-    return '<div class="msg ' + (m.internal ? "int" : me2 ? "adm" : "usr") + '"><div class="ks" style="font-weight:700;margin-bottom:3px">' + (m.internal ? "Internal note · " + esc(m.admin_name || "") : me2 ? esc(m.admin_name || "J@rd") + " · J@rd support" : esc(u.email || "User")) + " · " + when(m.at) + '</div><div style="white-space:pre-wrap;word-wrap:break-word;line-height:1.5">' + esc(m.body) + "</div></div>";
+    return '<div class="msg ' + (m.internal ? "int" : me2 ? "adm" : "usr") + '"><div class="ks" style="font-weight:700;margin-bottom:3px">' + (m.internal ? "Internal note · " + esc(m.admin_name || "") : me2 ? esc(m.admin_name || "Cuidella") + " · Cuidella support" : esc(u.email || "User")) + " · " + when(m.at) + '</div><div style="white-space:pre-wrap;word-wrap:break-word;line-height:1.5">' + esc(m.body) + "</div></div>";
   }).join("");
   var metaLine = [meta.device, meta.os, meta.app_version && "v" + meta.app_version, meta.lang].filter(Boolean).join(" · ");
   var conv = '<div class="card" style="flex:1;min-width:0;display:flex;flex-direction:column"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:15px;flex:1">' + esc(th.subject || "Conversation") + "</b>" + supTag(th.status) +
     (th.status === "solved" ? '<button class="b s" data-a="sup-status" data-v="open">Reopen</button>' : '<button class="b s" data-a="sup-status" data-v="solved">Mark solved</button>') + "</div>" +
     '<div class="ks">' + esc(STOPIC[th.topic] || th.topic) + " · started " + when(th.created_at) + (metaLine ? " · " + esc(metaLine) : "") + "</div>" +
+    (t.data.report ? '<div style="margin-top:10px">' + reportBox(t.data.report, true) + "</div>" : "") +
     '<div class="msgs">' + msgs + "</div>" +
     '<form id="f-reply"><textarea class="in" id="r-body" rows="4" maxlength="4000" placeholder="Write a reply" style="height:auto;padding:10px 12px;resize:vertical">' + esc(t.draft || "") + "</textarea>" +
     '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><label class="ks" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="r-int"> Internal note (the user won’t see it)</label><span style="flex:1"></span>' +
@@ -1100,6 +1101,30 @@ function vThread() {
     (u.id ? '<button class="b s" style="margin-top:12px;width:100%" data-a="open-user" data-id="' + esc(u.id) + '">Open account</button>' : "") + "</div>";
   return conv + side;
 }
+/* ---------- issue reports (Report a problem in the app) ---------- */
+var RCAT = { bug: "App bug or crash", wrong_check: "A check got it wrong", payments: "Payment or tickets", other: "Something else" };
+var RST = [["new", "New", "#FFE3B0", "#7A4400"], ["investigating", "Looking into it", "#CFE3FF", "#0B3A7A"], ["fixed", "Fixed", "#DDF7C8", "#1F5C08"], ["wont_fix", "Won’t fix", "#F1EFF8", "#6B6290"]];
+function rstTag(st) { var r = RST.filter(function (x) { return x[0] === st; })[0] || RST[0]; return '<span class="tag" style="background:' + r[2] + ";color:" + r[3] + '">' + r[1] + "</span>"; }
+function reportBox(r, inThread) {
+  var c = r.context || {}, ck = c.check, dv = c.device || {}, cm = canManage();
+  var ckLine = ck ? '<div class="kvl"><span>Check</span><b style="text-align:right">' + esc(ck.name || "Item") + " · " + esc(ck.kind === "price" ? "Price check" : ck.level === "ultra" ? "Ultra" : ck.level === "deep" ? "Deep" : "Quick") + (ck.verdict ? " · " + esc(ck.verdict) : "") +
+    (ck.resale ? " · " + esc((ck.currency || "") + " " + ck.resale.join("–")) : ck.range ? " · " + esc((ck.currency || "") + " " + ck.range.join("–")) : "") + (ck.at ? " · " + day(typeof ck.at === "number" ? new Date(ck.at).toISOString() : ck.at) : "") + "</b></div>" +
+    (c.refunded ? '<div class="ks" style="color:#1F5C08">Refunded ' + n(c.refunded.tickets) + " ticket(s) " + when(c.refunded.at) + (c.refunded.by ? " by " + esc(c.refunded.by) : "") + "</div>" : ck.ref && cm ? '<button class="b s" data-a="rep-refund" data-id="' + esc(r.id) + '" style="margin-top:6px">Refund this check</button>' : !ck.ref ? '<div class="ks">No ticket reference (made in an older app version), so refund by hand with Tickets.</div>' : "") : "";
+  var shots = (r.shot_urls || []).length ? '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + r.shot_urls.map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener" title="Open screenshot ' + (i + 1) + '"><img src="' + esc(u) + '" alt="Screenshot ' + (i + 1) + '" style="width:92px;height:150px;object-fit:cover;border-radius:10px;border:1px solid #DDD6F5"></a>'; }).join("") + "</div>" : "";
+  var dev = [dv.device, dv.os, dv.app_version && "v" + dv.app_version, c.screen, c.lang, c.currency].filter(Boolean).join(" · ");
+  var errs = (c.errors || []).length ? '<details style="margin-top:6px"><summary class="ks" style="cursor:pointer">' + c.errors.length + " recent app error(s)</summary>" + c.errors.map(function (e) { return '<div class="ks" style="font-family:ui-monospace,Menlo,monospace;font-size:11px;margin-top:4px">' + when(e.at) + " · " + esc(e.page || "") + " · " + esc(e.msg || "") + "</div>"; }).join("") + "</details>" : "";
+  var sel = '<select class="in rep-st" data-id="' + esc(r.id) + '" style="height:30px;width:auto;padding:0 8px"' + (cm ? "" : " disabled") + ">" + RST.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === (r.report_status || "new") ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select>";
+  return '<div style="border:1px solid #EEE9FA;border-radius:14px;padding:12px 14px;background:#FCFBFF"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Report R-' + esc(r.report_no) + "</b>" + rstTag(r.report_status) + '<span class="tag" style="background:#F1EFF8;color:#3D3566">' + esc(RCAT[r.report_category] || "Report") + "</span>" + '<span style="flex:1"></span>' + sel + "</div>" +
+    (!inThread ? '<div style="margin-top:6px;white-space:pre-wrap;font-size:13px">' + esc(r.body || r.subject || "") + '</div><div class="ks" style="margin-top:4px">' + when(r.created_at) + ' · <button type="button" data-a="open-thread" data-id="' + esc(r.id) + '" style="border:0;background:none;padding:0;color:#5B2EFF;font:inherit;font-weight:700;cursor:pointer">Open conversation &amp; reply →</button></div>' : "") +
+    ckLine + shots + (dev ? '<div class="ks" style="margin-top:6px">' + esc(dev) + (c.page ? " · from " + esc(c.page) : "") + "</div>" : c.page ? '<div class="ks" style="margin-top:6px">From ' + esc(c.page) + "</div>" : "") + errs + "</div>";
+}
+function userReports(d) {
+  var list = d.reports || [];
+  if (!list.length) return "";
+  var open = list.filter(function (r) { return r.report_status === "new" || r.report_status === "investigating"; }).length;
+  return '<div class="card" style="margin-top:14px"><b>Reports</b> <span class="ks">' + n(list.length) + " sent · " + n(open) + ' open · from “Report a problem” in the app</span><div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">' + list.map(function (r) { return reportBox(r, false); }).join("") + "</div></div>";
+}
+function repReload() { if (M.page === "support" && M.thr && M.thr.id) { openThread(M.thr.id); loadSupport(); } else if (M.usel) openUser(M.usel); }
 function loadSupport() { var st = (M.sup && M.sup.status) || "open"; return api("support", { status: st }).then(function (j) { M.sup = { status: st, data: j }; M.supUnread = (j.counts || {}).unread || 0; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load support."); }); }
 function openThread(id) {
   if (M.page !== "support") { M.page = "support"; M.usel = null; if (!M.sup) loadSupport(); }
@@ -1446,6 +1471,7 @@ document.addEventListener("submit", function (e) {
   if (f.id === "f-proj") saveProject();
 });
 document.addEventListener("change", function (e) {
+  if (e.target.classList && e.target.classList.contains("rep-st")) { var rid = e.target.dataset.id, rv = e.target.value; api("report-status", { id: rid, status: rv }).then(function () { toast(rv === "fixed" ? "Marked fixed. The user was told." : rv === "investigating" ? "Marked “looking into it”. The user was told." : rv === "wont_fix" ? "Closed. The user was told." : "Status updated."); repReload(); }).catch(function () { toast("Couldn’t update the report."); }); return; }
   if (e.target.id === "nf-file") { nfImage(e.target.files && e.target.files[0]); e.target.value = ""; return; }
   if (e.target.id === "nf-link") { nfRead(); render(); return; }
   if (e.target.id === "nf-push") { nfRead(); nfPrevShow(); return; }
@@ -1466,6 +1492,7 @@ document.addEventListener("click", function (e) {
   if (t.dataset.p) { e.preventDefault(); M.detail = null; goPage(t.dataset.p, t.dataset.sec); return; }
   var a = t.dataset.a;
   if (a === "copy-id") { e.stopPropagation(); var cid = t.dataset.id; (navigator.clipboard ? navigator.clipboard.writeText(cid) : Promise.reject()).then(function () { toast("User ID copied."); }, function () { prompt("User ID", cid); }); return; }
+  if (a === "rep-refund") { if (!confirm("Refund the tickets this check used? The user gets a notification.")) return; api("report-refund", { id: t.dataset.id }).then(function (j) { toast("Refunded " + j.tickets + " ticket" + (j.tickets === 1 ? "" : "s") + "."); repReload(); }).catch(function (e) { toast(e && e.error === "already_refunded" ? "That check was already refunded." : e && e.error === "no_check" ? "No ticket to refund for this check." : "Couldn’t refund."); }); return; }
   if (a === "u-notify") { M.nf = null; var nn = nf(); nn.aud = "users"; nn.picked = {}; nn.picked[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); M.nfAsk = false; M.err = ""; M.page = "notify"; M.usel = null; render(); loadBroadcasts(); nfCount(); if (!M.nfUsers) nfLoadUsers(); window.scrollTo(0, 0); return; }
   if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); if (t.dataset.v === "users" && !M.nfUsers) nfLoadUsers(); return; }
   if (a === "nf-pick") { nfRead(); var pk = nf().picked; if (t.checked) pk[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); else delete pk[t.dataset.id]; M.nfAsk = false; var sy = (t.closest("[style*='max-height:280px']") || {}).scrollTop; render(); var box = document.querySelector("[style*='max-height:280px']"); if (box && sy) box.scrollTop = sy; nfCount(); return; }
