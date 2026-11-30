@@ -908,10 +908,24 @@ function ustatus(u) {
   return '<span class="tag live">Active</span>';
 }
 function uidCell(id) { return '<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><code style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#4A3F7A">' + esc(id) + '</code><button type="button" class="b s" data-a="copy-id" data-id="' + esc(id) + '" title="Copy user ID" aria-label="Copy user ID" style="height:24px;padding:0 8px">Copy</button></span>'; }
+// Totals across every account, shown above the search bar.
+function usersSummary(m) {
+  if (!m) return '<div class="kpis" style="margin-top:14px"><div class="card"><div class="ks">Loading totals…</div></div></div>';
+  var money = m.revenue != null, rev = Number(m.revenue || 0), ai = Number(m.ai_cost || 0), fees = rev * Number(m.store_pct || 0) / 100, tax = rev * Number(m.tax_pct || 0) / 100, cost = ai + fees + tax, profit = rev - cost;
+  function iss(label, val, sub, tone) { return '<button class="card click' + (tone ? " " + tone : "") + '" data-a="u-issues" aria-label="' + esc(label) + '. Open reports"><div class="kl">' + esc(label.toUpperCase()) + '</div><div class="kv">' + val + '</div><div class="ks">' + esc(sub) + '</div><div class="more">Open reports →</div></button>'; }
+  return '<div class="kpis" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' +
+    kcard("Total users", n(m.users), "+" + n(m.new_7d) + " this week") +
+    kcard("Total active users", n(m.active_30d), m.users ? Math.round(m.active_30d / m.users * 100) + "% · last 30 days" : "last 30 days") +
+    (money ? kcard("Total revenue", usd(rev), m.revenue_test ? (m.revenue_test >= rev ? "all test purchases" : usd(m.revenue_test) + " from tests") : "list prices") +
+      kcard("Total costs", usd(cost), "AI " + usd(ai) + " · fees " + usd(fees) + " · tax " + usd(tax)) +
+      kcard("Total nett profit", '<span style="color:' + (profit >= 0 ? "#137A3D" : "#B3261E") + '">' + (profit < 0 ? "−" : "") + usd(Math.abs(profit)) + "</span>", rev ? Math.round(profit / rev * 100) + "% margin" : "no revenue yet", profit < 0 ? "warn" : "") : "") +
+    iss("Total issues", n(m.issues), "all reports") +
+    iss("Pending issues", n(m.issues_pending), m.issues_new ? n(m.issues_new) + " new, not looked at" : "new or being looked into", m.issues_pending ? "warn" : "") + "</div>";
+}
 function vUsers() {
   if (M.usel) return vUser();
   var list = M.users;
-  return '<h1 class="h">Users</h1><div class="sub">Search by email or user ID. Click a row to open the account.</div>' +
+  return '<h1 class="h">Users</h1><div class="sub">Search by email or user ID. Click a row to open the account.</div>' + usersSummary(M.usum) +
     '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"><form id="f-uq" style="display:flex;gap:8px;flex:1;min-width:280px"><input class="in" id="u-q" placeholder="Email or user ID" value="' + esc(M.uq || "") + '"><button class="b p">Search</button></form><div class="seg">' +
     UFILTERS.map(function (f) { return '<button class="b' + ((M.uf || "all") === f[0] ? " on" : "") + '" data-a="uf" data-v="' + f[0] + '">' + f[1] + "</button>"; }).join("") + "</div></div>" +
     '<div class="card" style="margin-top:14px;overflow:auto"><table class="tb"><tr><th>Email</th><th>User ID</th><th>Plan</th><th style="text-align:right">Tickets</th><th style="text-align:right">Checks</th><th>Last seen</th><th>Joined</th><th>Status</th></tr>' +
@@ -1003,7 +1017,7 @@ function userNotifs(d) {
         '<div class="ks" style="margin-top:3px">' + when(x.created_at) + " · " + (x.read_at ? "opened " + ago(x.read_at) : '<b style="color:#5B2EFF">unread</b>') + (x.link && x.link !== "notifications" ? " · opens " + esc(/^https:/.test(x.link) ? x.link.replace(/^https:\/\//, "").slice(0, 40) : x.link) : "") + "</div></div></div>";
     }).join("") + "</div></div>";
 }
-function loadUsers() { M.users = null; render(); return api("users", { q: M.uq || "", filter: M.uf || "all" }).then(function (j) { M.users = j.users || []; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load users."); }); }
+function loadUsers() { M.users = null; render(); return api("users", { q: M.uq || "", filter: M.uf || "all" }).then(function (j) { M.users = j.users || []; M.usum = j.summary || M.usum || null; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load users."); }); }
 function openUser(id) { M.page = "users"; M.usel = id; M.udata = null; M.uact = {}; render(); return api("user", { id: id }).then(function (j) { if (M.usel === id) { M.udata = j; render(); } }).catch(function (e) { authFail(e) || toast("Couldn’t load that user."); }); }
 var UERR = { not_allowed: "Your role can’t do that.", bad_amount: "Enter a number of tickets (use a minus sign to remove).", confirm_email: "The email you typed doesn’t match.", not_yourself: "You can’t delete your own account here.", reset_failed: "The reset email couldn’t be sent.", bad_note: "Write a note first." };
 var UOK = { add_tickets: "Tickets updated.", give_plus: "Plus updated.", end_plus: "Plus ended.", hold: "Checks paused for this user.", unhold: "Hold lifted.", suspend: "Account suspended. They’re signed out and can’t sign in.", unsuspend: "Account unsuspended.", reset_login: "Password reset email sent.", note: "Note added.", delete: "Account deleted." };
@@ -1493,6 +1507,7 @@ document.addEventListener("click", function (e) {
   var a = t.dataset.a;
   if (a === "copy-id") { e.stopPropagation(); var cid = t.dataset.id; (navigator.clipboard ? navigator.clipboard.writeText(cid) : Promise.reject()).then(function () { toast("User ID copied."); }, function () { prompt("User ID", cid); }); return; }
   if (a === "rep-refund") { if (!confirm("Refund the tickets this check used? The user gets a notification.")) return; api("report-refund", { id: t.dataset.id }).then(function (j) { toast("Refunded " + j.tickets + " ticket" + (j.tickets === 1 ? "" : "s") + "."); repReload(); }).catch(function (e) { toast(e && e.error === "already_refunded" ? "That check was already refunded." : e && e.error === "no_check" ? "No ticket to refund for this check." : "Couldn’t refund."); }); return; }
+  if (a === "u-issues") { M.page = "support"; M.usel = null; M.thr = null; M.sup = { status: "reports" }; render(); loadSupport(); window.scrollTo(0, 0); return; }
   if (a === "u-notify") { M.nf = null; var nn = nf(); nn.aud = "users"; nn.picked = {}; nn.picked[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); M.nfAsk = false; M.err = ""; M.page = "notify"; M.usel = null; render(); loadBroadcasts(); nfCount(); if (!M.nfUsers) nfLoadUsers(); window.scrollTo(0, 0); return; }
   if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); if (t.dataset.v === "users" && !M.nfUsers) nfLoadUsers(); return; }
   if (a === "nf-pick") { nfRead(); var pk = nf().picked; if (t.checked) pk[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); else delete pk[t.dataset.id]; M.nfAsk = false; var sy = (t.closest("[style*='max-height:280px']") || {}).scrollTop; render(); var box = document.querySelector("[style*='max-height:280px']"); if (box && sy) box.scrollTop = sy; nfCount(); return; }
