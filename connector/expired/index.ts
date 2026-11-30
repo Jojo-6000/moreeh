@@ -49,17 +49,18 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
     case "overview": {
       const o = await rpc("moreeh_overview", { p_days: int(body.days || 7, 1, 90) });
       const alerts: Record<string, unknown>[] = [];
+      if (o.safety_open) alerts.push({ tone: "bad", text: `${o.safety_open} blocked photo${o.safety_open > 1 ? "s" : ""} waiting for review.`, sub: "Open Safety review.", page: "safety" });
       if (o.reports_new) alerts.push({ tone: "warn", text: `${o.reports_new} new bug report${o.reports_new > 1 ? "s" : ""} waiting.`, sub: "Open Support to read them.", page: "support" });
       return json({
         kpis: [
           { key: "users", label: "Users", value: n(o.users), sub: `+${n(o.new_users)} new this week`, detail: "users" },
-          { key: "active", label: "Signed in", value: n(o.active_users), sub: "this week", detail: "active_users" },
-          { key: "items", label: "Items tracked", value: n(o.items), sub: `+${n(o.items_new)} this week · ${n(o.in_fridge)} in fridges` },
-          { key: "saved", label: "Food used up", value: n(o.used), sub: `this week · ${money(o.saved)} saved`, tone: "good" },
-          { key: "tossed", label: "Thrown away", value: n(o.tossed), sub: `this week · ${money(o.wasted)} wasted`, tone: o.tossed > o.used ? "bad" : "" },
+          { key: "active", label: "Active users", value: n(o.active_users), sub: "used a ticket this week" },
+          { key: "tickets", label: "Tickets used", value: n(o.tickets), sub: `${n(o.tickets_today)} today · ${n(o.scans)} scans, ${n(o.recipes)} recipes` },
+          { key: "limits", label: "Daily limit reached", value: n(o.limit_hits), sub: "times this week", tone: o.limit_hits ? "warn" : "" },
+          { key: "safety", label: "Safety", value: n(o.safety_open), sub: `${n(o.checks)} photo checks this week`, tone: o.safety_open ? "bad" : "good" },
           { key: "reports", label: "Open bug reports", value: n(o.reports_open), sub: o.reports_new ? `${n(o.reports_new)} new` : "all looked at", tone: o.reports_new ? "warn" : "good" }
         ],
-        chart: { title: "Items added per day", note: "last 14 days", points: o.per_day }, alerts
+        chart: { title: "Tickets used per day", note: "last 14 days", points: o.per_day }, alerts
       });
     }
     case "detail": {
@@ -69,27 +70,26 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
 
     case "insights": {
       const i = await rpc("moreeh_insights", { p_days: days });
-      const st = i.status || {}, tot = (st.used || 0) + (st.tossed || 0);
+      const by = i.by_action || {}, lim = i.limit_hits || {};
+      const refused = Math.max(0, Number(by.scan_gate || 0) - Number(by.scan || 0));
       return json({
-        title: "Insights", subtitle: "How people use Expired!: what they track, what gets used up and what gets thrown away.",
+        title: "Insights", subtitle: `How people use their tickets in Expired! (last ${days} days). Each photo scan or recipe idea uses one ticket.`,
         kpis: [
-          { label: "Used up", value: n(st.used), sub: tot ? `${Math.round((st.used || 0) / tot * 100)}% of finished items` : "no finished items yet", tone: "good" },
-          { label: "Thrown away", value: n(st.tossed), sub: tot ? `${Math.round((st.tossed || 0) / tot * 100)}% of finished items` : "—" },
-          { label: "Still in fridges", value: n(st.active), sub: "active items" },
-          { label: "Average shelf life", value: i.avg_days_left != null ? `${i.avg_days_left} days` : "—", sub: "from adding to expiry date" }
+          { label: "Tickets used", value: n(i.tickets), sub: `${n(by.scan || 0)} scans · ${n(by.recipe || 0)} recipes` },
+          { label: "Users using tickets", value: n(i.users), sub: `of ${n(i.users_total)} · ${n(i.never_used)} never used one` },
+          { label: "Tickets per active user", value: i.users ? (i.tickets / i.users).toFixed(1) : "—", sub: `${n(i.active_days)} active user-days` },
+          { label: "Daily limit reached", value: n((lim.scan || 0) + (lim.recipe || 0)), sub: `scans ${n(lim.scan || 0)} · recipes ${n(lim.recipe || 0)}`, tone: (lim.scan || lim.recipe) ? "warn" : "" },
+          { label: "Photo checks", value: n(by.scan_gate || 0), sub: `about ${n(refused)} refused`, tone: refused ? "warn" : "" }
         ],
         sections: [
-          { type: "bars", title: "Items by category", note: "used up / thrown away", items: (i.categories || []).map((c: any) => ({ label: c.category, value: c.n, text: `${n(c.n)} · ${n(c.used)} used / ${n(c.tossed)} thrown` })) },
-          { type: "table", title: "Value by currency", columns: ["Currency", "Saved (used up)", "Wasted (thrown)", "Still in fridges"], rows: (i.value || []).map((v: any) => [v.currency_code, Number(v.saved || 0).toFixed(2), Number(v.wasted || 0).toFixed(2), Number(v.in_fridge || 0).toFixed(2)]) },
-          { type: "chart", title: "Items used up per day", note: "last 14 days", points: (i.resolved_per_day || []).map((d: any) => ({ day: d.day, value: d.used })) },
-          { type: "chart", title: "Items thrown away per day", note: "last 14 days", points: (i.resolved_per_day || []).map((d: any) => ({ day: d.day, value: d.tossed })) },
-          { type: "bars", title: `AI use (last ${days} days)`, items: (i.ai_actions || []).map((x: any) => ({ label: AI_LABEL[x.action] || x.action, value: x.calls, text: `${n(x.calls)} calls · ${n(x.users)} users` })) },
-          { type: "chart", title: "AI calls per day", note: "last 14 days", points: i.ai_per_day || [] },
-          { type: "table", title: "Most active users", columns: ["Email", "Items", "Used up", "Thrown away"], rows: (i.top_users || []).map((u: any) => [u.email, n(u.items), n(u.used), n(u.tossed)]) }
+          { type: "bars", title: "Tickets by feature", items: [{ label: "Photo scans", value: by.scan || 0, text: n(by.scan || 0) }, { label: "Recipe ideas", value: by.recipe || 0, text: n(by.recipe || 0) }] },
+          { type: "chart", title: "Scans per day", note: "last 14 days", points: (i.per_day || []).map((d: any) => ({ day: d.day, value: d.scan })) },
+          { type: "chart", title: "Recipe ideas per day", note: "last 14 days", points: (i.per_day || []).map((d: any) => ({ day: d.day, value: d.recipe })) },
+          { type: "table", title: "Top ticket users", columns: ["Email", "Tickets", "Scans", "Recipes", "Days active"], rows: (i.top_users || []).map((u: any) => [u.email, n(u.tickets), n(u.scans), n(u.recipes), n(u.days)]) },
+          { type: "bars", title: "What people track", note: "items by category", items: (i.categories || []).map((c: any) => ({ label: c.category, value: c.n, text: n(c.n) })) }
         ]
       });
     }
-
     case "finance": {
       if (role === "support") return json({ error: "not_allowed" }, 403);
       const [u, cs] = await Promise.all([rpc("moreeh_ai_usage", { p_days: days }), rest("moreeh_settings?select=value&key=eq.ai_cost")]);
@@ -98,7 +98,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
       const calls = (by: Record<string, number>) => Object.values(by || {}).reduce((s: number, v) => s + Number(v || 0), 0);
       const pc = sumCost(u.by_action), mc = sumCost(u.month);
       return json({
-        title: "Finance", subtitle: "Expired! doesn’t sell anything yet, so this page shows its running costs. AI cost is estimated from the cost per call below.",
+        title: "Finance", subtitle: "Ticket costs: each ticket is an AI call. No purchases are recorded in Expired!’s database yet, so revenue shows 0. AI cost is estimated from the cost per call below.",
         kpis: [
           { label: "Revenue", value: "$0.00", sub: "no purchases recorded" },
           { label: `AI cost (${days} days)`, value: `$${pc.toFixed(2)}`, sub: `${n(calls(u.by_action))} calls · estimate` },
@@ -131,34 +131,35 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
         title: "Users", subtitle: "Search by email, name or user ID. Click a row to open the account.",
         kpis: [
           { label: "Total users", value: n(s.users), sub: `+${n(s.new_7d)} this week` },
-          { label: "Active users", value: n(s.active_30d), sub: "signed in, last 30 days" },
-          { label: "Items tracked", value: n(s.items), sub: "all users" },
+          { label: "Active users", value: n(s.active_30d), sub: "used a ticket, last 30 days" },
+          { label: "Tickets used", value: n(s.tickets_30d), sub: "last 30 days" },
           { label: "Open bug reports", value: n(s.reports_open), sub: "new or being looked into", tone: s.reports_open ? "warn" : "", page: "support" }
         ],
-        filters: [["all", "All"], ["new", "New this week"], ["active", "Active"], ["reported", "Sent a bug report"], ["suspended", "Suspended"]],
-        columns: ["Email", "Name", "User ID", "Items", "Used / thrown", "AI calls", "Last sign-in", "Joined", "Status"],
-        rows: (r.users || []).map((u: any) => ({ id: u.id, cells: [u.email || "(no email)", u.display_name || "—", { id: u.id }, n(u.items), `${n(u.used)} / ${n(u.tossed)}`, n(u.ai_calls), ago(u.last_sign_in_at), String(u.created_at).slice(0, 10), u.banned_until && Date.parse(u.banned_until) > Date.now() ? { tag: "Suspended", tone: "bad" } : { tag: "Active", tone: "good" }] }))
+        filters: [["all", "All"], ["new", "New this week"], ["active", "Used tickets (30 days)"], ["reported", "Sent a bug report"], ["suspended", "Suspended"]],
+        columns: ["Email", "Name", "User ID", "Tickets used", "Scans / recipes", "Items", "Last ticket", "Joined", "Status"],
+        rows: (r.users || []).map((u: any) => ({ id: u.id, cells: [u.email || "(no email)", u.display_name || "—", { id: u.id }, n(u.tickets), `${n(u.scans)} / ${n(u.recipes)}`, n(u.items), u.last_use ? ago(u.last_use) : "never", String(u.created_at).slice(0, 10), u.banned_until && Date.parse(u.banned_until) > Date.now() ? { tag: "Suspended", tone: "bad" } : { tag: "Active", tone: "good" }] }))
       });
     }
     case "user": {
       const id = String(body.id || ""); if (!UUID.test(id)) return json({ error: "bad_id" }, 400);
       const d = await rpc("moreeh_user", { p_id: id });
       if (!d.user) return json({ error: "not_found" }, 404);
-      const u = d.user, c = d.counts || {}, banned = u.banned_until && Date.parse(u.banned_until) > Date.now();
-      const saved: Record<string, number> = {}, wasted: Record<string, number> = {};
-      (d.value || []).forEach((v: any) => { saved[v.currency_code] = Number(v.saved || 0); wasted[v.currency_code] = Number(v.wasted || 0); });
+      const u = d.user, banned = u.banned_until && Date.parse(u.banned_until) > Date.now();
+      const ai: Record<string, any> = {}; (d.ai || []).forEach((x: any) => { ai[x.action] = x; });
+      const tk = Number(ai.scan?.calls || 0) + Number(ai.recipe?.calls || 0), today = d.today || {};
       return json({
         id: u.id, title: u.email || "(no email)", subtitle: [u.name, `joined ${String(u.created_at).slice(0, 10)}`, `last sign-in ${ago(u.last_sign_in_at)}`].filter(Boolean).join(" · "),
         tags: banned ? [{ tag: "Suspended", tone: "bad" }] : [{ tag: "Active", tone: "good" }],
         kpis: [
-          { label: "Items", value: n(c.items), sub: `${n(c.active)} in the fridge · ${n(c.expiring_3d)} expiring in 3 days` },
-          { label: "Used up", value: n(c.used), sub: `${money(saved)} saved`, tone: "good" },
-          { label: "Thrown away", value: n(c.tossed), sub: `${money(wasted)} wasted` },
-          { label: "AI calls", value: n((d.ai || []).reduce((s: number, x: any) => s + Number(x.calls || 0), 0)), sub: (d.ai || []).map((x: any) => `${AI_LABEL[x.action] || x.action} ${n(x.calls)}`).join(" · ") || "none" },
+          { label: "Tickets used", value: n(tk), sub: `${n(ai.scan?.calls || 0)} scans · ${n(ai.recipe?.calls || 0)} recipes` },
+          { label: "Today", value: n(Number(today.scan || 0) + Number(today.recipe || 0)), sub: `scans ${n(today.scan || 0)}/20 · recipes ${n(today.recipe || 0)}/20` },
+          { label: "Days active", value: n(Math.max(Number(ai.scan?.days || 0), Number(ai.recipe?.days || 0))), sub: ai.scan?.last_day || ai.recipe?.last_day ? `last ticket ${[ai.scan?.last_day, ai.recipe?.last_day].filter(Boolean).sort().pop()}` : "never used a ticket" },
+          { label: "Items tracked", value: n(d.items), sub: "in their fridge list" },
+          { label: "Safety", value: n(d.safety), sub: "blocked photos", tone: d.safety ? "bad" : "good" },
           { label: "Bug reports", value: n((d.reports || []).length), sub: (d.reports || []).filter((r: any) => r.status === "new" || r.status === "investigating").length + " open" }
         ],
         sections: [
-          { type: "table", title: "Recent items", columns: ["Item", "Category", "Status", "Expires", "Value"], rows: (d.items || []).map((i: any) => [i.name, i.category, i.status === "used" ? "Used up" : i.status === "tossed" ? "Thrown away" : "In fridge", String(i.expires_at || "").slice(0, 10), `${i.currency_code} ${Number(i.value || 0).toFixed(2)}`]) },
+          { type: "table", title: "Ticket history", note: "last 30 days with activity", columns: ["Day", "Scans", "Recipes", "Photo checks"], rows: (d.history || []).map((h: any) => [h.day, n(h.scans || 0), n(h.recipes || 0), n(h.checks || 0)]), empty: "No tickets used yet." },
           { type: "list", title: "Bug reports", empty: "No bug reports.", items: (d.reports || []).map((r: any) => ({ title: STATUS[r.status] || r.status, text: r.description, sub: String(r.created_at).slice(0, 16).replace("T", " ") + (r.admin_note ? ` · note: ${r.admin_note}` : "") })) }
         ],
         notes: (d.notes || []).map((x: any) => ({ at: x.created_at, note: x.note, by: x.admin_email })),

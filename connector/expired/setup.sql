@@ -191,3 +191,93 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke all on function public.moreeh_safety(text) from public, anon, authenticated;
 grant execute on function public.moreeh_safety(text) to service_role;
+
+-- ===== Tickets view (replaces item used / thrown-away stats) =====
+-- In Expired!, each AI use is a ticket: a photo scan or a recipe idea. The scan's safety check (scan_gate) runs
+-- before every scan and isn't a ticket; checks without a scan after them are roughly the photos it refused.
+create or replace function public.moreeh_overview(p_days integer default 7)
+returns jsonb language sql stable security definer set search_path = public as $$
+  with since as (select (now() - make_interval(days => greatest(1, least(p_days, 365)))) t)
+  select jsonb_build_object(
+    'users', (select count(*) from auth.users),
+    'new_users', (select count(*) from auth.users, since where created_at > since.t),
+    'active_users', (select count(distinct user_id) from use_it_up_ai_usage, since where day >= since.t::date and action in ('scan', 'recipe')),
+    'signed_in', (select count(*) from auth.users, since where last_sign_in_at > since.t),
+    'tickets', (select coalesce(sum(calls), 0) from use_it_up_ai_usage, since where day >= since.t::date and action in ('scan', 'recipe')),
+    'tickets_today', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day = (now() at time zone 'UTC')::date and action in ('scan', 'recipe')),
+    'scans', (select coalesce(sum(calls), 0) from use_it_up_ai_usage, since where day >= since.t::date and action = 'scan'),
+    'recipes', (select coalesce(sum(calls), 0) from use_it_up_ai_usage, since where day >= since.t::date and action = 'recipe'),
+    'checks', (select coalesce(sum(calls), 0) from use_it_up_ai_usage, since where day >= since.t::date and action = 'scan_gate'),
+    'limit_hits', (select count(*) from use_it_up_ai_usage, since where day >= since.t::date and ((action in ('scan', 'recipe') and calls >= 20) or (action = 'scan_gate' and calls >= 60))),
+    'items', (select count(*) from fridge_items),
+    'reports_open', (select count(*) from expired_bug_reports where status in ('new', 'investigating')),
+    'reports_new', (select count(*) from expired_bug_reports where status = 'new'),
+    'safety_open', (select count(*) from safety_events where decision = 'block' and reviewed_at is null),
+    'per_day', (select coalesce(jsonb_agg(jsonb_build_object('day', d::date, 'value', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day = d::date and action in ('scan', 'recipe')))) order by d), '[]'::jsonb)
+                from generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') d)
+  );
+$$;
+
+create or replace function public.moreeh_insights(p_days integer default 30)
+returns jsonb language sql stable security definer set search_path = public as $$
+  with since as (select (now() - make_interval(days => greatest(1, least(p_days, 365))))::date t),
+  u as (select a.* from use_it_up_ai_usage a, since where a.day >= since.t)
+  select jsonb_build_object(
+    'days', p_days,
+    'tickets', (select coalesce(sum(calls), 0) from u where action in ('scan', 'recipe')),
+    'by_action', (select coalesce(jsonb_object_agg(action, calls), '{}'::jsonb) from (select action, sum(calls) calls from u group by 1) x),
+    'users', (select count(distinct user_id) from u where action in ('scan', 'recipe')),
+    'active_days', (select count(distinct (user_id, day)) from u where action in ('scan', 'recipe')),
+    'limit_hits', (select coalesce(jsonb_object_agg(action, n), '{}'::jsonb) from (select action, count(*) n from u where (action in ('scan', 'recipe') and calls >= 20) or (action = 'scan_gate' and calls >= 60) group by 1) x),
+    'per_day', (select coalesce(jsonb_agg(jsonb_build_object('day', d::date,
+          'scan', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day = d::date and action = 'scan'),
+          'recipe', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day = d::date and action = 'recipe')) order by d), '[]'::jsonb)
+        from generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') d),
+    'top_users', (select coalesce(jsonb_agg(x order by x.tickets desc), '[]'::jsonb) from (select au.email, sum(u.calls) filter (where u.action in ('scan', 'recipe')) tickets, sum(u.calls) filter (where u.action = 'scan') scans, sum(u.calls) filter (where u.action = 'recipe') recipes, count(distinct u.day) days
+        from u join auth.users au on au.id = u.user_id group by 1 order by 2 desc nulls last limit 10) x),
+    'users_total', (select count(*) from auth.users),
+    'never_used', (select count(*) from auth.users au where not exists (select 1 from use_it_up_ai_usage a where a.user_id = au.id and a.action in ('scan', 'recipe'))),
+    'categories', (select coalesce(jsonb_agg(x order by x.n desc), '[]'::jsonb) from (select category, count(*) n from fridge_items group by 1) x)
+  );
+$$;
+
+create or replace function public.moreeh_users(p_q text default '', p_filter text default 'all')
+returns jsonb language sql stable security definer set search_path = public as $$
+  with u as (
+    select u.id, u.email, u.created_at, u.last_sign_in_at, u.banned_until, p.display_name,
+      (select count(*) from fridge_items i where i.user_id = u.id) items,
+      (select coalesce(sum(calls), 0) from use_it_up_ai_usage a where a.user_id = u.id and a.action in ('scan', 'recipe')) tickets,
+      (select coalesce(sum(calls), 0) from use_it_up_ai_usage a where a.user_id = u.id and a.action = 'scan') scans,
+      (select coalesce(sum(calls), 0) from use_it_up_ai_usage a where a.user_id = u.id and a.action = 'recipe') recipes,
+      (select max(day) from use_it_up_ai_usage a where a.user_id = u.id) last_use,
+      (select count(*) from expired_bug_reports b where b.user_id = u.id) reports
+    from auth.users u left join expired_profiles p on p.user_id = u.id
+    where coalesce(p_q, '') = '' or u.email ilike '%' || p_q || '%' or p.display_name ilike '%' || p_q || '%' or u.id::text = p_q)
+  select jsonb_build_object(
+    'summary', jsonb_build_object('users', (select count(*) from auth.users), 'new_7d', (select count(*) from auth.users where created_at > now() - interval '7 days'),
+      'active_30d', (select count(distinct user_id) from use_it_up_ai_usage where day >= (now() - interval '30 days')::date and action in ('scan', 'recipe')),
+      'tickets_30d', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day >= (now() - interval '30 days')::date and action in ('scan', 'recipe')),
+      'reports_open', (select count(*) from expired_bug_reports where status in ('new', 'investigating'))),
+    'users', coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at desc) from (select * from u
+      where p_filter = 'all' or (p_filter = 'new' and created_at > now() - interval '7 days') or (p_filter = 'active' and last_use >= (now() - interval '30 days')::date)
+         or (p_filter = 'suspended' and banned_until > now()) or (p_filter = 'reported' and reports > 0)
+      order by created_at desc limit 300) x), '[]'::jsonb));
+$$;
+
+create or replace function public.moreeh_user(p_id uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'user', (select jsonb_build_object('id', u.id, 'email', u.email, 'created_at', u.created_at, 'last_sign_in_at', u.last_sign_in_at, 'banned_until', u.banned_until, 'name', p.display_name)
+             from auth.users u left join expired_profiles p on p.user_id = u.id where u.id = p_id),
+    'items', (select count(*) from fridge_items where user_id = p_id),
+    'ai', (select coalesce(jsonb_agg(x order by x.calls desc), '[]'::jsonb) from (select action, sum(calls) calls, max(day) last_day, count(distinct day) days from use_it_up_ai_usage where user_id = p_id group by 1) x),
+    'today', (select coalesce(jsonb_object_agg(action, calls), '{}'::jsonb) from use_it_up_ai_usage where user_id = p_id and day = (now() at time zone 'UTC')::date),
+    'history', (select coalesce(jsonb_agg(x order by x.day desc), '[]'::jsonb) from (select day, sum(calls) filter (where action = 'scan') scans, sum(calls) filter (where action = 'recipe') recipes, sum(calls) filter (where action = 'scan_gate') checks
+        from use_it_up_ai_usage where user_id = p_id group by 1 order by 1 desc limit 30) x),
+    'reports', (select coalesce(jsonb_agg(x order by x.created_at desc), '[]'::jsonb) from (select id, description, status, admin_note, created_at from expired_bug_reports where user_id = p_id) x),
+    'safety', (select count(*) from safety_events where user_id = p_id and decision = 'block'),
+    'notes', (select coalesce(jsonb_agg(x order by x.created_at desc), '[]'::jsonb) from (select note, admin_email, created_at from admin_notes where user_id = p_id) x)
+  );
+$$;
+revoke all on function public.moreeh_overview(integer), public.moreeh_insights(integer), public.moreeh_users(text, text), public.moreeh_user(uuid) from public, anon, authenticated;
+grant execute on function public.moreeh_overview(integer), public.moreeh_insights(integer), public.moreeh_users(text, text), public.moreeh_user(uuid) to service_role;
