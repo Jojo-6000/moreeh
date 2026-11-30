@@ -214,7 +214,7 @@ function switchTo(id) {
   M.cur = id; M.dd = false; M.ov = M.coupons = M.audit = M.detail = M.bc = null; M.nfCnt = null; M.created = null;
   try { localStorage.setItem("moreeh_cur", id); } catch (e) {}
   if (["projects", "help"].indexOf(M.page) >= 0) M.page = "overview";
-  M.idet = null; M.ai = M.ins = M.users = M.usel = M.udata = M.saf = M.sup = M.thr = null; M.supUnread = 0;
+  M.idet = null; M.ai = M.ins = M.users = M.usel = M.udata = M.saf = M.sup = M.thr = null; M.supUnread = 0; M.gen = {}; M.gq = {}; M.gu = null;
   connect(proj()).then(function (ok) { if (ok) goPage(has(M.page) ? M.page : "overview"); });
 }
 
@@ -237,7 +237,7 @@ function shell(body) {
   var p = proj(), m = me() || {};
   var nav = NAV.filter(function (x) { return x[0] === "overview" || x[0] === "audit" || (has(x[0]) && !(x[0] === "finance" && role() === "support")); }).map(function (x) {
     var badge = x[0] === "safety" && M.ov && M.ov.safety_holds ? "<i>" + M.ov.safety_holds + "</i>" : x[0] === "support" && M.supUnread ? "<i>" + M.supUnread + "</i>" : "";
-    var grp = x[0] === "insights" || x[0] === "finance", target = x[0] === "finance" ? "fin" : x[0];
+    var grp = !gen() && (x[0] === "insights" || x[0] === "finance"), target = x[0] === "finance" && !gen() ? "fin" : x[0];
     var inGrp = x[0] === "insights" ? /^ins/.test(M.page) : x[0] === "finance" ? /^fin/.test(M.page) : false;
     M.navOpen = M.navOpen || {}; if (M.navOpen[x[0]] == null) M.navOpen[x[0]] = inGrp;
     var open = M.navOpen[x[0]], onTop = M.page === target;
@@ -678,6 +678,7 @@ function kDueTag(k) {
 }
 function kHealthCard() {
   var h = M.khealth;
+  if (h && !h.checks.length) return '<div class="card"><b style="font-size:16px">Key health</b><p class="ks" style="margin:6px 0 0">' + esc(proj().name) + "’s connector doesn’t test keys automatically yet. Use the schedule below to track expiry and replacement dates.</p></div>";
   var rows = !h ? '<div class="sub" style="margin-top:10px">Checking…</div>' : h.checks.map(function (c) {
     var st = KST[c.status] || KST.warn, info = c.info;
     var extra = info ? '<div class="ks" style="margin-top:2px">In Anthropic: “' + esc(info.name || "unnamed") + "”" + (info.hint ? " · " + esc(info.hint) : "") + (info.created_at ? " · created " + day(info.created_at) : "") + " · " + (info.expires_at ? "<b>expires " + day(info.expires_at) + "</b>" : "no expiry date") + "</div>" : "";
@@ -733,6 +734,98 @@ function keySave() {
   api("key-save", { key: k }).then(function () { M.kedit = null; toast("Saved."); loadKeys(); }).catch(function (e) { M.err = KERR[e && e.error] || "Couldn’t save."; M.kedit = k; render(); });
 }
 
+/* ---------- generic pages (apps other than Cuidella) ---------- */
+// Connectors that say ui: "generic" send their pages as data: kpis plus sections (bars, table, chart, list, form).
+// Moreeh draws them here, so a new app gets Users, Insights, Finance and Support pages without app-specific code in Moreeh.
+function gen() { var m = me(); return !!(m && m.ui === "generic"); }
+var GEN_PAGES = ["insights", "finance", "users", "support", "safety"];
+function loadGen(p, keep) {
+  M.gen = M.gen || {}; if (!keep) M.gen[p] = null; render();
+  var g = M.gq || {}, body = p === "users" ? { q: g.q || "", filter: g.filter || "all" } : p === "support" || p === "safety" ? { status: (g.st && g.st[p]) || "open" } : { days: g.days || 30 };
+  return api(p, body).then(function (j) { M.gen[p] = j; render(); }).catch(function (e) { authFail(e) || toast(e && e.error === "not_allowed" ? "Your role can’t open this page." : "Couldn’t load this page."); });
+}
+function gTag(t) { if (!t) return ""; var c = { good: ["#DDF7C8", "#1F5C08"], bad: ["#FFE3DE", "#8A1C0A"], warn: ["#FFF1E0", "#7A4400"] }[t.tone] || ["#F1EFF8", "#3D3566"]; return '<span class="tag" style="background:' + c[0] + ";color:" + c[1] + '">' + esc(t.tag) + "</span>"; }
+function gCell(c) {
+  if (c && typeof c === "object") { if (c.id) return uidCell(c.id); if (c.tag) return gTag(c); }
+  return esc(c == null ? "—" : c);
+}
+function gKpis(kpis) {
+  if (!kpis || !kpis.length) return "";
+  return '<div class="kpis" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">' + kpis.map(function (k) { return kcard(k.label, esc(k.value), k.sub, k.tone, k.page ? { p: k.page } : null); }).join("") + "</div>";
+}
+function gSection(s, i) {
+  var head = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><b>' + esc(s.title || "") + '</b><span class="ks">' + esc(s.note || "") + "</span></div>";
+  if (s.type === "chart") return barChart(s.title, s.note, s.points || []) || '<div class="card">' + head + '<p class="ks">No data yet.</p></div>';
+  if (s.type === "bars") {
+    var it = s.items || [], mx = Math.max.apply(null, it.map(function (x) { return Number(x.value) || 0; }).concat([1]));
+    return '<div class="card">' + head + (it.length ? it.map(function (x) { var pc = Math.round((Number(x.value) || 0) / mx * 100); return '<div style="margin-top:10px"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span>' + esc(x.label) + '</span><b style="text-align:right">' + esc(x.text != null ? x.text : n(x.value)) + '</b></div><div style="height:6px;border-radius:3px;background:#EEE9FF;margin-top:4px"><div style="height:6px;border-radius:3px;background:#5B2EFF;width:' + pc + '%"></div></div></div>'; }).join("") : '<p class="ks">No data yet.</p>') + "</div>";
+  }
+  if (s.type === "table") {
+    return '<div class="card" style="overflow:auto">' + head + ((s.rows || []).length ? '<table class="tb" style="margin-top:6px"><tr>' + s.columns.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr>" + s.rows.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + gCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>" : '<p class="ks">' + esc(s.empty || "No data yet.") + "</p>") + "</div>";
+  }
+  if (s.type === "list") {
+    return '<div class="card">' + head + ((s.items || []).length ? s.items.map(function (x) { return '<div style="padding:10px 0;border-top:1px solid #F1EEFA"><b style="font-size:13px">' + esc(x.title || "") + '</b><div style="font-size:13px;white-space:pre-wrap;margin-top:2px">' + esc(x.text || "") + '</div><div class="ks" style="margin-top:2px">' + esc(x.sub || "") + "</div></div>"; }).join("") : '<p class="ks">' + esc(s.empty || "Nothing yet.") + "</p>") + "</div>";
+  }
+  if (s.type === "form") {
+    return '<form class="card gform" data-action="' + esc(s.action) + '">' + head + '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">' + (s.fields || []).map(function (f) { return '<div style="flex:1;min-width:150px"><label class="lab" for="gf-' + i + "-" + esc(f.key) + '">' + esc(String(f.label).toUpperCase()) + '</label><input class="in" id="gf-' + i + "-" + esc(f.key) + '" name="' + esc(f.key) + '" type="' + (f.type || "text") + '"' + (f.step ? ' step="' + esc(f.step) + '"' : "") + ' value="' + esc(f.value == null ? "" : f.value) + '"></div>'; }).join("") + "</div>" +
+      (canManage() ? '<button class="b p" style="margin-top:12px">' + esc(s.button || "Save") + "</button>" : '<p class="ks">Only owners and admins can change this.</p>') + "</form>";
+  }
+  return "";
+}
+function gSections(secs) {
+  if (!secs || !secs.length) return "";
+  return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:14px;align-items:start">' + secs.map(gSection).join("") + "</div>";
+}
+function vGen(p) {
+  var g = M.gen && M.gen[p], names = { insights: "Insights", finance: "Finance", users: "Users", support: "Support", safety: "Safety review" };
+  if (p === "users" && M.gu) return vGenUser();
+  if (!g) return '<h1 class="h">' + names[p] + '</h1><p class="sub">Loading…</p>';
+  var h = '<h1 class="h">' + esc(g.title || names[p]) + '</h1><div class="sub">' + esc(g.subtitle || "") + "</div>" + gKpis(g.kpis);
+  if (p === "insights" || p === "finance") {
+    h += '<div class="seg" style="margin-top:14px">' + [7, 30, 90, 365].map(function (d) { return '<button type="button" class="b' + ((M.gq && M.gq.days || 30) === d ? " on" : "") + '" data-a="g-days" data-v="' + d + '">' + (d === 365 ? "Year" : d + " days") + "</button>"; }).join("") + "</div>";
+  }
+  if (p === "users") {
+    var q = M.gq || {};
+    h += '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"><form id="f-gq" style="flex:1;min-width:260px;display:flex;gap:8px"><input class="in" id="gq" placeholder="Email, name or user ID" value="' + esc(q.q || "") + '"><button class="b p">Search</button></form><div class="seg">' +
+      (g.filters || []).map(function (f) { return '<button type="button" class="b' + ((q.filter || "all") === f[0] ? " on" : "") + '" data-a="g-filter" data-v="' + esc(f[0]) + '">' + esc(f[1]) + "</button>"; }).join("") + "</div></div>" +
+      '<div class="card" style="margin-top:14px;overflow:auto"><table class="tb"><tr>' + (g.columns || []).map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr>" +
+      ((g.rows || []).length ? g.rows.map(function (r) { return '<tr class="rowl" data-a="g-open" data-id="' + esc(r.id) + '" tabindex="0">' + r.cells.map(function (c, i) { return "<td>" + (i === 0 ? "<b>" + gCell(c) + "</b>" : gCell(c)) + "</td>"; }).join("") + "</tr>"; }).join("") : '<tr><td colspan="' + (g.columns || []).length + '" class="sub">No users match.</td></tr>') + "</table></div>";
+  }
+  if (g.item_action) {
+    var qs = (M.gq && M.gq.st && M.gq.st[p]) || "open";
+    h += '<div class="seg" style="margin-top:14px;flex-wrap:wrap">' + (g.tabs || []).map(function (t) { return '<button type="button" class="b' + (qs === t[0] ? " on" : "") + '" data-a="g-status" data-v="' + esc(t[0]) + '">' + esc(t[1]) + (t[2] != null ? " · " + n(t[2]) : "") + "</button>"; }).join("") + "</div>" +
+      '<div style="display:flex;flex-direction:column;gap:12px;margin-top:14px">' + ((g.items || []).length ? g.items.map(function (x) {
+        return '<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>' + esc(x.title || "") + "</b>" + (x.tags || []).map(gTag).join(" ") + '<span style="flex:1"></span><span class="ks">' + when(x.at) + "</span></div>" +
+          '<div class="ks" style="margin-top:4px">' + esc(x.email || "") + (x.user_id ? ' · <button type="button" data-a="g-open-user" data-id="' + esc(x.user_id) + '" style="border:0;background:none;padding:0;color:#5B2EFF;font:inherit;font-weight:700;cursor:pointer">Open user →</button>' : "") + "</div>" +
+          (x.text ? '<div style="white-space:pre-wrap;margin-top:6px;font-size:13px">' + esc(x.text) + "</div>" : "") +
+          ((x.actions || []).length ? '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' + x.actions.map(function (a) { return '<button class="b s' + (a.tone === "bad" ? " r" : "") + '" data-a="g-item-act" data-id="' + esc(x.id) + '" data-op="' + esc(a.op) + '">' + esc(a.label) + "</button>"; }).join("") + "</div>" : "") + "</div>";
+      }).join("") : '<div class="card"><p class="sub" style="margin:0">Nothing here.</p></div>') + "</div>";
+  }
+  if (p === "support" && !g.item_action) {
+    var st = (M.gq && M.gq.st && M.gq.st.support) || "open";
+    h += '<div class="seg" style="margin-top:14px;flex-wrap:wrap">' + (g.tabs || []).map(function (t) { return '<button type="button" class="b' + (st === t[0] ? " on" : "") + '" data-a="g-status" data-v="' + esc(t[0]) + '">' + esc(t[1]) + (t[2] != null ? " · " + n(t[2]) : "") + "</button>"; }).join("") + "</div>" +
+      '<div style="display:flex;flex-direction:column;gap:12px;margin-top:14px">' + ((g.items || []).length ? g.items.map(function (x) {
+        return '<div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>' + esc(x.email) + '</b><span class="ks">' + when(x.at) + '</span><span style="flex:1"></span>' +
+          '<select class="in g-st" data-id="' + esc(x.id) + '" style="height:30px;width:auto;padding:0 8px"' + (canManage() || role() === "support" ? "" : " disabled") + ">" + (g.status_options || []).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === x.status ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select></div>" +
+          '<div style="white-space:pre-wrap;margin-top:8px">' + esc(x.text) + "</div>" +
+          '<form class="g-note" data-id="' + esc(x.id) + '" style="display:flex;gap:8px;margin-top:10px"><input class="in" name="note" placeholder="Internal note (only admins see it)" value="' + esc(x.note || "") + '" maxlength="2000"><button class="b s">Save note</button></form>' +
+          (x.user_id ? '<div class="ks" style="margin-top:6px"><button type="button" data-a="g-open-user" data-id="' + esc(x.user_id) + '" style="border:0;background:none;padding:0;color:#5B2EFF;font:inherit;font-weight:700;cursor:pointer">Open this user →</button></div>' : "") + "</div>";
+      }).join("") : '<div class="card"><p class="sub" style="margin:0">No reports here.</p></div>') + "</div>";
+  }
+  return h + gSections(g.sections);
+}
+function vGenUser() {
+  var u = M.gu;
+  var back = '<button class="b" data-a="g-back">← All users</button>';
+  if (u.loading) return back + '<p class="sub" style="margin-top:14px">Loading…</p>';
+  var acts = (u.actions || []).map(function (a) { return '<button class="b s' + (a.tone === "bad" ? " r" : "") + '" data-a="g-act" data-op="' + esc(a.op) + '">' + esc(a.label) + "</button>"; }).join(" ");
+  var notes = '<div class="card"><b>Admin notes</b><form id="f-gnote" style="display:flex;gap:8px;margin-top:8px"><input class="in" id="gnote" placeholder="Add a note (only admins see it)" maxlength="2000"><button class="b p">Add</button></form>' +
+    ((u.notes || []).length ? u.notes.map(function (x) { return '<div style="padding:8px 0;border-top:1px solid #F1EEFA;margin-top:8px"><div style="white-space:pre-wrap;font-size:13px">' + esc(x.note) + '</div><div class="ks">' + when(x.at) + (x.by ? " · " + esc(x.by) : "") + "</div></div>"; }).join("") : '<p class="ks" style="margin-top:8px">No notes yet.</p>') + "</div>";
+  return back + '<h1 class="h" style="margin-top:14px">' + esc(u.title) + " " + (u.tags || []).map(gTag).join(" ") + '</h1><div class="sub">' + esc(u.subtitle || "") + " · User ID " + uidCell(u.id) + "</div>" +
+    (acts ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' + acts + "</div>" : "") + gKpis(u.kpis) + gSections(u.sections) + '<div style="margin-top:14px;max-width:720px">' + notes + "</div>";
+}
+function gOpenUser(id) { M.gu = { loading: true }; render(); api("user", { id: id }).then(function (j) { M.gu = j; render(); window.scrollTo(0, 0); }).catch(function () { M.gu = null; toast("Couldn’t open this user."); render(); }); }
+
 /* ---------- audit ---------- */
 var ACT = { "ai.settings": "Changed AI budgets / ticket price", "finance.settings": "Changed finance settings", "user.add_tickets": "Added tickets", "user.remove_tickets": "Removed tickets", "user.give_plus": "Gave Cuidella Plus", "user.end_plus": "Ended Cuidella Plus", "user.hold": "Paused checks", "user.unhold": "Lifted hold", "user.suspend": "Suspended account", "user.unsuspend": "Unsuspended account", "user.reset_login": "Sent password reset", "user.note": "Added note", "user.delete": "Deleted account",
   "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "report.status": "Changed a report’s status", "key.add": "Added a key to the schedule", "key.update": "Edited a key in the schedule", "key.delete": "Deleted a key from the schedule", "key.rotated": "Marked a key as replaced", "report.refund": "Refunded a reported check", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
@@ -741,7 +834,7 @@ function vAudit() {
   return '<h1 class="h">Audit log</h1><div class="sub">Every admin action in ' + esc(proj().name) + ', newest first.</div><div class="card" style="margin-top:16px"><table class="tb"><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>' +
     (!a ? '<tr><td colspan="4" class="sub">Loading…</td></tr>' : !a.length ? '<tr><td colspan="4" class="sub">Nothing yet.</td></tr>' : a.map(function (x) {
       var d = x.detail || {};
-      return "<tr><td>" + when(x.created_at) + "</td><td>" + (x.admin_id && x.admin_id === myId ? "You" : esc(String(x.admin_id || "").slice(0, 8))) + "</td><td>" + esc(ACT[x.action] || x.action) + '</td><td class="ks">' + esc([d.email, d.name, d.title, d.recipients != null ? n(d.recipients) + " people" : "", d.campaign, d.codes ? d.codes + " code(s)" : "", d.tickets ? "+" + d.tickets + " ◆" : "", d.n ? (d.n > 0 ? "+" : "") + d.n + " ◆" : "", d.plus_days ? d.plus_days + " d Plus" : "", d.days ? d.days + " d Plus" : "", d.status, d.reason, d.note].filter(Boolean).join(" · ")) + "</td></tr>";
+      return "<tr><td>" + when(x.created_at) + "</td><td>" + (d.admin_email ? esc(d.admin_email) : x.admin_id && x.admin_id === myId ? "You" : esc(String(x.admin_id || "").slice(0, 8))) + "</td><td>" + esc(ACT[x.action] || x.action) + '</td><td class="ks">' + esc([d.email, d.name, d.title, d.recipients != null ? n(d.recipients) + " people" : "", d.campaign, d.codes ? d.codes + " code(s)" : "", d.tickets ? "+" + d.tickets + " ◆" : "", d.n ? (d.n > 0 ? "+" : "") + d.n + " ◆" : "", d.plus_days ? d.plus_days + " d Plus" : "", d.days ? d.days + " d Plus" : "", d.status, d.reason, d.note].filter(Boolean).join(" · ")) + "</td></tr>";
     }).join("")) + "</table></div>";
 }
 
@@ -1548,6 +1641,7 @@ function render() {
   else if (!c || c.state === "checking") body = '<div class="connl"><div class="mload"><span></span><span></span><span></span></div><p class="sub" style="margin:0">Connecting to ' + esc(p.name) + "…</p></div>";
   else if (c.state === "signin") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT.needs_sso) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="connect">How to connect an app</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button></div></div>';
   else if (c.state === "error") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT[c.code] || c.code) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="' + (c.code === "needs_sso" ? "connect" : "trouble") + '">' + (c.code === "needs_sso" ? "How to connect an app" : "Troubleshooting") + '</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button></div></div>';
+  else if (gen() && GEN_PAGES.indexOf(M.page) >= 0 && has(M.page)) body = vGen(M.page);
   else body = M.page === "coupons" && has("coupons") ? vCoupons() : M.page === "notify" && has("notify") ? vNotify() : M.page === "keys" && has("keys") ? vKeys() : M.page === "audit" ? vAudit() : M.page === "insights" && has("insights") ? vInsights() : /^ins:/.test(M.page) && has("insights") ? vInsDetail(M.page.slice(4)) : /^fin/.test(M.page) && has("finance") ? vFinance() : M.page === "users" && has("users") ? vUsers() : M.page === "safety" && has("safety") ? vSafety() : M.page === "support" && has("support") ? vSupport() : vOverview();
   r.innerHTML = shell(body);
   if (M.focus) { var f = $(M.focus); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } M.focus = null; }
@@ -1561,6 +1655,7 @@ function goPage(p, sec) {
   if (p === "fin:prices") { M.pedit = null; loadPrices(); }
   M.page = p; M.err = ""; M.dd = false; render();
   var c = M.conn[M.cur];
+  if (c && c.state === "ok" && gen() && GEN_PAGES.indexOf(p) >= 0) { if (p !== "users") M.gu = null; loadGen(p, true); return; }
   if (c && c.state === "ok") { if (p === "overview") loadOverview(); if (p === "coupons") loadCoupons(); if (p === "keys") { M.kedit = null; loadKeys(); } if (p === "notify") { loadBroadcasts(); nfCount(); } if (p === "audit") loadAudit(); if (p === "insights") loadInsights(); if (/^ins:/.test(p)) { if (!M.ins) loadInsights(); else if (p === "ins:ai" && has("ai_usage")) loadAi(); M.idet = null; loadInsDetail(p.slice(4)); } if (/^fin/.test(p)) { if (!M.fin) loadFinance(); M.navOpen = M.navOpen || {}; M.navOpen.finance = true; } if (/^ins/.test(p)) { M.navOpen = M.navOpen || {}; M.navOpen.insights = true; } if (p === "users") { M.usel = null; loadUsers(); } if (p === "safety") loadSafety(); if (p === "support") loadSupport(); }
   if (p === "projects") M.projects.forEach(function (q) { if (!M.conn[q.id]) connect(q); });
   if (sec) setTimeout(function () { var el = $("h-" + sec); if (el) el.scrollIntoView({ behavior: "smooth" }); }, p === "help" ? 30 : 120);
@@ -1595,6 +1690,10 @@ document.addEventListener("submit", function (e) {
   }
   if (f.id === "f-coupon") createCoupon();
   if (f.id === "f-key") { keySave(); return; }
+  if (f.id === "f-gq") { M.gq = M.gq || {}; M.gq.q = ($("gq") || {}).value || ""; M.gu = null; loadGen("users", true); return; }
+  if (f.id === "f-gnote") { var gn = (($("gnote") || {}).value || "").trim(); if (!gn || !M.gu) return; api("user-action", { id: M.gu.id, op: "note", note: gn }).then(function () { toast("Note added."); gOpenUser(M.gu.id); }).catch(function () { toast("Couldn’t add the note."); }); return; }
+  if (f.classList.contains("gform")) { var vals = {}; Array.prototype.forEach.call(f.querySelectorAll("input[name]"), function (i) { vals[i.name] = i.value; }); api(f.dataset.action, { values: vals }).then(function () { toast("Saved."); loadGen(M.page, true); }).catch(function (e) { toast(e && e.error === "not_allowed" ? "Only owners and admins can change this." : "Couldn’t save."); }); return; }
+  if (f.classList.contains("g-note")) { var nt = f.querySelector("input[name=note]").value; api("report-status", { id: f.dataset.id, note: nt }).then(function () { toast("Note saved."); }).catch(function () { toast("Couldn’t save the note."); }); return; }
   if (f.id === "f-notify") { if (document.activeElement && document.activeElement.id === "nf-uq") return; nfRead(); nfAsk(); }
   if (f.id === "f-ai") saveAi();
   if (f.id === "f-fin") saveFin();
@@ -1605,6 +1704,7 @@ document.addEventListener("submit", function (e) {
   if (f.id === "f-proj") saveProject();
 });
 document.addEventListener("change", function (e) {
+  if (e.target.classList && e.target.classList.contains("g-st")) { var gid = e.target.dataset.id, gv = e.target.value; api("report-status", { id: gid, status: gv }).then(function () { toast("Status updated."); loadGen(M.page, true); }).catch(function () { toast("Couldn’t update the report."); }); return; }
   if (e.target.classList && e.target.classList.contains("rep-st")) { var rid = e.target.dataset.id, rv = e.target.value; api("report-status", { id: rid, status: rv }).then(function () { toast(rv === "fixed" ? "Marked fixed. The user was told." : rv === "investigating" ? "Marked “looking into it”. The user was told." : rv === "wont_fix" ? "Closed. The user was told." : "Status updated."); repReload(); }).catch(function () { toast("Couldn’t update the report."); }); return; }
   if (e.target.id === "nf-file") { nfImage(e.target.files && e.target.files[0]); e.target.value = ""; return; }
   if (e.target.id === "nf-link") { nfRead(); render(); return; }
@@ -1629,6 +1729,26 @@ document.addEventListener("click", function (e) {
   var a = t.dataset.a;
   if (a === "copy-id") { e.stopPropagation(); var cid = t.dataset.id; (navigator.clipboard ? navigator.clipboard.writeText(cid) : Promise.reject()).then(function () { toast("User ID copied."); }, function () { prompt("User ID", cid); }); return; }
   if (a === "rep-refund") { if (!confirm("Refund the tickets this check used? The user gets a notification.")) return; api("report-refund", { id: t.dataset.id }).then(function (j) { toast("Refunded " + j.tickets + " ticket" + (j.tickets === 1 ? "" : "s") + "."); repReload(); }).catch(function (e) { toast(e && e.error === "already_refunded" ? "That check was already refunded." : e && e.error === "no_check" ? "No ticket to refund for this check." : "Couldn’t refund."); }); return; }
+  if (a === "g-days") { M.gq = M.gq || {}; M.gq.days = Number(t.dataset.v); loadGen(M.page); return; }
+  if (a === "g-filter") { M.gq = M.gq || {}; M.gq.filter = t.dataset.v; loadGen("users", true); return; }
+  if (a === "g-status") { M.gq = M.gq || {}; M.gq.st = M.gq.st || {}; M.gq.st[M.page] = t.dataset.v; loadGen(M.page, true); return; }
+  if (a === "g-item-act") {
+    var gp = M.gen && M.gen[M.page], gi = gp && (gp.items || []).filter(function (x) { return String(x.id) === t.dataset.id; })[0], gx = gi && (gi.actions || []).filter(function (x) { return x.op === t.dataset.op; })[0];
+    if (!gx) return; if (gx.confirm && !confirm(gx.confirm)) return;
+    var gr = gx.reason ? prompt("Reason (shown in the Audit log):", "") : ""; if (gr === null) return;
+    api(gp.item_action, { id: gi.id, op: gx.op, reason: gr || "" }).then(function (j) { toast(j.message || "Done."); loadGen(M.page, true); }).catch(function (e) { toast(e && e.error === "not_allowed" ? "Your role can’t do that." : "Couldn’t do that."); });
+    return;
+  }
+  if (a === "g-open") { gOpenUser(t.dataset.id); return; }
+  if (a === "g-open-user") { M.page = "users"; gOpenUser(t.dataset.id); if (!M.gen || !M.gen.users) loadGen("users", true); return; }
+  if (a === "g-back") { M.gu = null; render(); if (!M.gen || !M.gen.users) loadGen("users", true); return; }
+  if (a === "g-act") {
+    var ga = ((M.gu && M.gu.actions) || []).filter(function (x) { return x.op === t.dataset.op; })[0]; if (!ga) return;
+    if (ga.confirm && !confirm(ga.confirm)) return;
+    var why = ga.reason ? prompt("Reason (shown in the Audit log):", "") : ""; if (why === null) return;
+    api("user-action", { id: M.gu.id, op: ga.op, reason: why || "" }).then(function (j) { toast(j.message || "Done."); gOpenUser(M.gu.id); }).catch(function (e) { toast(e && e.error === "not_allowed" ? "Your role can’t do that." : "Couldn’t do that."); });
+    return;
+  }
   if (a === "keys-check") { loadKeys(true); return; }
   if (a === "key-add") { M.err = ""; M.kedit = { name: "", rotate_months: 12 }; render(); var kn = $("kf-name"); if (kn) kn.focus(); return; }
   if (a === "key-cancel") { M.kedit = null; M.err = ""; render(); return; }
