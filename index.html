@@ -129,6 +129,17 @@ a{color:#5B2EFF}
 .pill{display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;background:#EEEAFB;color:#5B4C99;vertical-align:2px}.pill.on{background:#E3F6E8;color:#1A7F3C}.pill.off{background:#FFF1DB;color:#8A5300}.pill.bad{background:#FDE7E7;color:#B3261E}
 .consteps{margin:12px 0 14px;padding-left:20px;font-size:13px;line-height:1.55;color:#3A2F6B}.consteps li{margin-bottom:6px}.con code{background:#F1EEFC;padding:1px 6px;border-radius:5px;font-size:12px}
 .fcl{cursor:pointer;transition:transform .12s,box-shadow .12s}.fcl:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(26,11,92,.12)}.fcl:focus-visible{outline:2px solid #5B2EFF;outline-offset:2px}
+/* "How do I get this?" tips next to form labels: hover or focus on desktop, tap on phones. */
+.lab .tip{position:relative;display:inline-flex;vertical-align:middle;margin-left:6px}
+.tip>button{width:18px;height:18px;border-radius:9px;border:0;background:#EEE9FF;color:#5B2EFF;font-family:inherit;font-size:11px;font-weight:800;line-height:18px;cursor:help;padding:0;text-transform:none}
+.tip>button:focus-visible{outline:2px solid #5B2EFF;outline-offset:2px}
+.tip .tipbox{position:absolute;left:-12px;top:26px;z-index:30;width:340px;max-width:calc(100vw - 48px);background:#1A0B5C;color:#fff;border-radius:14px;padding:12px 14px;font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.5;letter-spacing:0;text-transform:none;box-shadow:0 14px 34px rgba(26,11,92,.3);display:none;text-align:left;white-space:normal}
+.tip .tipbox::before{content:"";position:absolute;left:16px;top:-6px;width:12px;height:12px;background:#1A0B5C;transform:rotate(45deg)}
+.tip .tipbox b{color:#D4FF3A;font-weight:700}
+.tip .tipbox ol{margin:6px 0 0;padding-left:18px}
+.tip .tipbox li{margin-top:3px}
+.tip .tipbox code{background:rgba(255,255,255,.14);border-radius:5px;padding:1px 5px;font-size:11.5px}
+.tip:hover .tipbox,.tip:focus-within .tipbox,.tip.open .tipbox{display:block}
 </style>
 </head>
 <body>
@@ -335,10 +346,10 @@ function vProjectForm() {
     '<p class="ks" style="margin:4px 0 0">You’ll find these in the app’s Supabase dashboard → Project Settings → API Keys. <a href="#" data-p="help" data-sec="connect">Step-by-step guide</a></p>' +
     '<div class="row2"><div><label class="lab" for="p-name">NAME</label><input class="in" id="p-name" maxlength="60" placeholder="e.g. My second app" value="' + esc(f.name || "") + '"></div>' +
     '<div><span class="lab">COLOUR</span><div class="sw">' + COLORS.map(function (c) { return '<button type="button" data-a="pcolor" data-c="' + c + '" class="' + (f.color === c ? "on" : "") + '" style="background:' + c + '" aria-label="Colour ' + c + '"></button>'; }).join("") + "</div></div></div>" +
-    '<label class="lab" for="p-url">SUPABASE PROJECT URL</label><input class="in" id="p-url" placeholder="https://abcdefgh.supabase.co" value="' + esc(f.supabase_url || "") + '">' +
-    '<label class="lab" for="p-key">PUBLISHABLE KEY (starts with sb_publishable_ or is the “anon” key)</label><input class="in" id="p-key" placeholder="sb_publishable_…" value="' + esc(f.publishable_key || "") + '">' +
+    '<label class="lab" for="p-url">SUPABASE PROJECT URL<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-url">?</button><span class="tipbox" role="tooltip" id="tip-url"><b>Where to find it</b><ol><li>Open the project in <b>supabase.com/dashboard</b>.</li><li>Go to <b>Project Settings → Data API</b>.</li><li>Copy the <b>Project URL</b>, e.g. <code>https://abcdefgh.supabase.co</code></li></ol></span></span></label><input class="in" id="p-url" placeholder="https://abcdefgh.supabase.co" value="' + esc(f.supabase_url || "") + '">' +
+    '<label class="lab" for="p-key">PUBLISHABLE KEY (starts with sb_publishable_ or is the “anon” key)<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-key">?</button><span class="tipbox" role="tooltip" id="tip-key"><b>Where to find it</b><ol><li>In the same project, go to <b>Project Settings → API Keys</b>.</li><li>Copy the <b>Publishable key</b>, which starts with <code>sb_publishable_</code>.</li><li>Older projects: use the <b>anon public</b> key on the Legacy API Keys tab.</li></ol>Never use a <code>sb_secret_</code> or <b>service_role</b> key: Moreeh refuses them.</span></span></label><input class="in" id="p-key" placeholder="sb_publishable_…" value="' + esc(f.publishable_key || "") + '">' +
     '<div class="callout warn">Never paste the <b>secret</b> or <b>service_role</b> key here. Moreeh refuses it.</div>' +
-    '<label class="lab" for="p-api">MOREEH API URL (the connector function)</label><input class="in" id="p-api" placeholder="https://abcdefgh.supabase.co/functions/v1/moreeh" value="' + esc(f.api_url || "") + '">' +
+    '<label class="lab" for="p-api">MOREEH API URL (the connector function)<span class="tip"><button type="button" data-a="tip" aria-label="How to get this" aria-describedby="tip-api">?</button><span class="tipbox" role="tooltip" id="tip-api"><b>What it is</b><br>Your project URL followed by <code>/functions/v1/moreeh</code>. It’s filled in for you.<ol><li>It only works once that project has the <b>moreeh</b> connector function installed (Supabase → <b>Edge Functions</b> should list <code>moreeh</code>).</li><li>Your login email must also be an admin in that project.</li></ol></span></span></label><input class="in" id="p-api" placeholder="https://abcdefgh.supabase.co/functions/v1/moreeh" value="' + esc(f.api_url || "") + '">' +
     '<div class="ks" style="margin-top:4px">Filled in for you from the project URL. Change it only if you named the function differently.</div>' +
     '<span class="lab">TYPE</span><div class="seg"><button type="button" class="b' + (f.env !== "test" ? " on" : "") + '" data-a="penv" data-v="production">Production</button><button type="button" class="b' + (f.env === "test" ? " on" : "") + '" data-a="penv" data-v="test">Test</button></div>' +
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
@@ -1593,9 +1604,11 @@ document.addEventListener("input", function (e) {
   if (e.target.id === "d-q" && M.detail) { M.detail.q = e.target.value; M.focus = "d-q"; render(); }
   if (e.target.id === "p-url" && M.pform) { var u = e.target.value.trim().replace(/\/+$/, ""); var api$ = $("p-api"); if (api$ && (!api$.value || /\/functions\/v1\/moreeh$/.test(api$.value))) api$.value = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(u) ? u + "/functions/v1/moreeh" : api$.value; }
 });
-document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("rowl")) { openUser(e.target.dataset.id); return; } if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("fcl")) { e.preventDefault(); goPage(e.target.dataset.p); return; } if (e.key === "Escape" && M.detail) { M.detail = null; render(); } if (e.key === "Escape" && M.dd) { M.dd = false; render(); } });
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") document.querySelectorAll(".tip.open").forEach(function (x) { x.classList.remove("open"); }); if (e.key === "Enter" && e.target.classList && e.target.classList.contains("rowl")) { openUser(e.target.dataset.id); return; } if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("fcl")) { e.preventDefault(); goPage(e.target.dataset.p); return; } if (e.key === "Escape" && M.detail) { M.detail = null; render(); } if (e.key === "Escape" && M.dd) { M.dd = false; render(); } });
 document.addEventListener("click", function (e) {
   if (e.target.closest("[data-stop]") && !e.target.closest("[data-a],[data-p]")) return;
+  if (!e.target.closest(".tip")) document.querySelectorAll(".tip.open").forEach(function (x) { x.classList.remove("open"); });
   var t = e.target.closest("[data-p],[data-a]"); if (!t) { if (M.dd) { M.dd = false; render(); } return; }
   if (t.dataset.p) { e.preventDefault(); M.detail = null; goPage(t.dataset.p, t.dataset.sec); return; }
   var a = t.dataset.a;
@@ -1637,6 +1650,7 @@ document.addEventListener("click", function (e) {
   if (a === "new-proj") { M.pform = { color: COLORS[(M.projects.length) % COLORS.length], env: "production" }; M.err = ""; render(); }
   if (a === "edit-proj") { M.pform = Object.assign({}, proj(t.dataset.id)); M.err = ""; render(); }
   if (a === "cancel-proj") { M.pform = null; M.err = ""; render(); }
+  if (a === "tip") { e.preventDefault(); var tp = t.parentNode, was = tp.classList.contains("open"); document.querySelectorAll(".tip.open").forEach(function (x) { x.classList.remove("open"); }); if (!was) tp.classList.add("open"); return; }
   if (a === "pcolor") { readProj(); M.pform.color = t.dataset.c; render(); }
   if (a === "penv") { readProj(); M.pform.env = t.dataset.v; render(); }
   if (a === "del-proj") {
