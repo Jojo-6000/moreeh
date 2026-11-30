@@ -2,8 +2,13 @@
 // Deploy it in the app's Supabase project with "Verify JWT" turned OFF (it checks the sign-in itself),
 // then add the project in Moreeh → Projects. Needs connector/setup.sql to have been run first.
 // No secrets to set: Supabase gives every function its own URL and keys.
+//
+// Single sign-in: Moreeh calls this connector with your Cuidella (home project) sign-in, so there's no
+// separate login per app. The connector asks Cuidella's Moreeh connector who you are and uses the role
+// you have there (owner, admin or support). An admin listed in this app's own admins table also works.
 
 const APP_NAME = "My app";               // shown in Moreeh's project switcher
+const HUB_MOREEH = "https://joiqrksolnlkhkedsqly.supabase.co/functions/v1/moreeh";   // Cuidella: Moreeh's home project
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 function firstKey(jsonName: string, legacyName: string): string {
   try { const all = JSON.parse(Deno.env.get(jsonName) || "{}"); if (all.default) return all.default; const v = Object.values(all); if (v.length) return String(v[0]); } catch (_) { /* legacy */ }
@@ -26,11 +31,23 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = req.headers.get("Authorization") || "";
+  if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
+  let user: { id: string | null; email: string } | null = null, admin: { role: string } | null = null;
+  // 1) A sign-in from this app's own users, if they're in this app's admins table.
   const u = await fetch(`${URL_}/auth/v1/user`, { headers: { Authorization: auth, apikey: PUBLISHABLE } });
-  if (!u.ok) return json({ error: "unauthorized" }, 401);
-  const user = await u.json();
-  const admin = (await rest(`admins?select=role&user_id=eq.${user.id}`).catch(() => []))[0];
-  if (!admin) return json({ error: "not_admin" }, 403);
+  if (u.ok) {
+    const lu = await u.json();
+    const la = (await rest(`admins?select=role&user_id=eq.${lu.id}`).catch(() => []))[0];
+    if (la) { user = { id: lu.id, email: lu.email }; admin = la; }
+  } else await u.body?.cancel();
+  // 2) Otherwise, the Moreeh single sign-in: ask the home project who this is.
+  if (!admin) {
+    const h = await fetch(HUB_MOREEH, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ action: "me" }) }).catch(() => null);
+    if (!h || !h.ok) { await h?.body?.cancel(); return json({ error: h && h.status === 403 ? "not_admin" : "unauthorized" }, h && h.status === 403 ? 403 : 401); }
+    const hm = await h.json();
+    if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
+    user = { id: null, email: hm.email || "" }; admin = { role: hm.role };
+  }
   let body: Record<string, any> = {}; try { body = await req.json(); } catch (_) { /* empty */ }
   try {
     switch (body.action) {

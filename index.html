@@ -175,9 +175,10 @@ function day(iso) { return iso ? new Date(iso).toLocaleDateString(undefined, { d
 function when(iso) { if (!iso) return "—"; var d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); }
 function toast(m) { var t = document.createElement("div"); t.className = "toast"; t.textContent = m; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200); }
 
+// One sign-in for everything: every project's connector is called with your Cuidella (home) sign-in.
 function api(action, extra, p) {
   p = p || proj();
-  return client(p).auth.getSession().then(function (r) {
+  return client(HOME).auth.getSession().then(function (r) {
     var s = r.data && r.data.session; if (!s) throw { error: "signed_out" };
     return fetch(p.api_url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + s.access_token }, body: JSON.stringify(Object.assign({ action: action }, extra || {})) });
   }).then(function (r) {
@@ -186,7 +187,8 @@ function api(action, extra, p) {
 }
 var CONN_TXT = {
   signed_out: "Not signed in", not_admin: "This account isn’t an admin in this project", unauthorized: "Signed out — sign in again",
-  unreachable: "Can’t reach the connector (check the Moreeh API URL and that the function is deployed)", bad_action: "Connector is out of date"
+  unreachable: "Can’t reach the connector (check the Moreeh API URL and that the function is deployed)", bad_action: "Connector is out of date",
+  needs_sso: "This project’s connector doesn’t accept your Cuidella sign-in yet. Install or update its connector (see How to connect an app)."
 };
 function connect(p) {
   M.conn[p.id] = { state: "checking" }; render();
@@ -194,7 +196,8 @@ function connect(p) {
     .catch(function (e) {
       var code = e && e.error ? e.error : "unreachable";
       if (e && e.status === 404) code = "unreachable";
-      M.conn[p.id] = { state: code === "signed_out" || code === "unauthorized" ? "signin" : "error", code: code }; render(); return false;
+      if (!p.home && (code === "unauthorized" || code === "signed_out")) code = client(HOME) && M.conn.home && M.conn.home.state === "ok" ? "needs_sso" : code;
+      M.conn[p.id] = { state: p.home && (code === "signed_out" || code === "unauthorized") ? "signin" : "error", code: code }; render(); return false;
     });
 }
 function me() { var c = M.conn[M.cur]; return c && c.state === "ok" ? c.me : null; }
@@ -326,7 +329,7 @@ function connLine(p) {
   if (!c) return '<span class="tag done">Not checked</span>';
   if (c.state === "checking") return '<span class="tag done">Checking…</span>';
   if (c.state === "ok") return '<span class="tag live">Connected · ' + esc(c.me.role) + "</span>";
-  if (c.state === "signin") return '<span class="tag" style="background:#FFF0D6;color:#B36B00">Sign in needed</span>';
+  if (c.state === "signin") return '<span class="tag" style="background:#FFF0D6;color:#B36B00">Not connected yet</span>';
   return '<span class="tag off">' + esc(CONN_TXT[c.code] || c.code) + "</span>";
 }
 function vProjects() {
@@ -377,7 +380,7 @@ function saveProject() {
   M.busy = true; M.err = ""; render();
   api("project-save", { project: f }, HOME).then(function (j) {
     M.busy = false; M.pform = null;
-    return loadProjects().then(function () { var p = proj(j.project.id); toast("Saved. Now sign in to " + p.name + " to connect."); switchTo(p.id); });
+    return loadProjects().then(function () { var p = proj(j.project.id); toast("Saved. Connecting to " + p.name + " with your Cuidella sign-in…"); switchTo(p.id); });
   }).catch(function (e) { M.busy = false; M.err = PERR[e && e.error] || "Couldn’t save (" + ((e && e.error) || "error") + ")."; render(); });
 }
 
@@ -394,14 +397,14 @@ function vHelp() {
     "<p>Moreeh holds no data and no secret keys. For each project it calls that app’s <b>connector</b>, and the connector checks that your account is on the app’s <b>admins</b> list before it answers. You sign in with the account you already have in that app.</p>" +
 
     sec("connect", "Connect a new app") +
-    '<div class="callout">You need: the app’s Supabase project, an account in that app that you can sign in with, and about 10 minutes.</div>' +
+    '<div class="callout">You need: the app’s Supabase project and about 10 minutes. No separate login: Moreeh uses your Cuidella sign-in for every app, with the same role you have in Cuidella.</div>' +
     "<ol>" +
     "<li><b>Find two values.</b> In the app’s Supabase dashboard go to <b>Project Settings → API Keys</b> (and <b>Data API</b> for the URL). Copy the <b>Project URL</b> (https://xxxx.supabase.co) and the <b>publishable key</b> (sb_publishable_… or the anon key).</li>" +
     '<li><b>Create the admin tables.</b> Open <b>SQL Editor → New query</b>, paste <a href="' + REPO + 'setup.sql" target="_blank" rel="noopener">connector/setup.sql</a> and press <b>Run</b>.</li>' +
-    '<li><b>Make yourself the owner.</b> In the same SQL Editor, run this with your email:' + pre("insert into public.admins (user_id, role)\nselect id, 'owner' from auth.users where email = 'you@example.com'\non conflict do nothing;") + "If it says “0 rows”, sign up in the app first with that email.</li>" +
+
     '<li><b>Deploy the connector.</b> Go to <b>Edge Functions → Deploy a new function → Via editor</b>. Name it <code>moreeh</code>, replace the code with <a href="' + REPO + 'moreeh/index.ts" target="_blank" rel="noopener">connector/moreeh/index.ts</a>, change <code>APP_NAME</code> at the top, and press <b>Deploy</b>. Then open the function’s <b>Details</b> and turn <b>Verify JWT</b> (or “Enforce JWT”) <b>off</b>: the connector checks the sign-in itself.</li>' +
     '<li><b>Add it here.</b> In Moreeh go to <a href="#" data-p="projects">Projects</a> → <b>Add project</b>. Paste the URL and publishable key. The Moreeh API URL fills itself in (<code>https://xxxx.supabase.co/functions/v1/moreeh</code>). Press <b>Save and connect</b>.</li>' +
-    "<li><b>Sign in.</b> Use your account from that app. The project card should say <b>Connected · owner</b>. Use the project switcher at the top left to move between apps.</li></ol>" +
+    "<li><b>Done.</b> Moreeh connects with your Cuidella sign-in. The project card should say <b>Connected · owner</b> (your Cuidella role). Use the project switcher at the top left to move between apps.</li></ol>" +
     "<p>The basic connector gives you Overview (users, new users, sign-ins, a sign-up chart, each box clickable) and the Audit log. More pages, such as coupons or support, need matching connector actions; see <a href=\"#\" data-a=\"jump\" data-sec=\"dev\">For developers</a>.</p>" +
 
     sec("jard", "Cuidella (already connected)") +
@@ -415,7 +418,7 @@ function vHelp() {
 
     sec("trouble", "Troubleshooting") +
     '<table class="tb"><tr><th>You see</th><th>What to do</th></tr>' +
-    "<tr><td>Wrong email or password</td><td>Use the account from <b>that app</b>, not your Cuidella account (unless it’s the same email and password).</td></tr>" +
+    "<tr><td>Doesn’t accept your Cuidella sign-in</td><td>The project’s connector is missing or older than the single sign-in version. Deploy the latest <code>connector/moreeh</code> function in that project.</td></tr>" +
     "<tr><td>This account isn’t an admin</td><td>Do step 3 (make yourself the owner) in that app’s SQL Editor.</td></tr>" +
     "<tr><td>Can’t reach the connector</td><td>Check the function is deployed and named <code>moreeh</code>, Verify JWT is off, and the Moreeh API URL matches.</td></tr>" +
     "<tr><td>Signed out — sign in again</td><td>Sessions expire. Open the project and sign in.</td></tr>" +
@@ -1536,14 +1539,15 @@ function loadFinance() {
 function bootScreen() { return '<div class="boot" role="status" aria-label="Loading Moreeh"><div class="glow"></div><div class="logo">M</div><div class="chart" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="wm">More<b>eh</b></div><div class="st">Loading your dashboard…</div></div>'; }
 function render() {
   var r = $("root"), p = proj(), home = M.conn.home;
-  if (M.login) { r.innerHTML = vLogin(proj(M.login)); return; }
+  if (M.login && M.login !== "home") M.login = null;
+  if (M.login) { r.innerHTML = vLogin(HOME); return; }
   if (!home || home.state !== "ok") { r.innerHTML = home && home.state === "checking" ? bootScreen() : vLogin(HOME); return; }
   var c = M.conn[p.id], body;
   if (M.page === "projects") body = vProjects();
   else if (M.page === "help") body = vHelp();
   else if (!c || c.state === "checking") body = '<div class="connl"><div class="mload"><span></span><span></span><span></span></div><p class="sub" style="margin:0">Connecting to ' + esc(p.name) + "…</p></div>";
-  else if (c.state === "signin") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:520px"><b>Sign in to this project</b><p class="ks">Each app has its own admin login.</p><button class="b p" data-a="signin" data-id="' + esc(p.id) + '">Sign in to ' + esc(p.name) + "</button></div>";
-  else if (c.state === "error") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT[c.code] || c.code) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="trouble">Troubleshooting</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button><button class="b" data-a="signin" data-id="' + esc(p.id) + '">Sign in with another account</button></div></div>';
+  else if (c.state === "signin") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT.needs_sso) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="connect">How to connect an app</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button></div></div>';
+  else if (c.state === "error") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT[c.code] || c.code) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="' + (c.code === "needs_sso" ? "connect" : "trouble") + '">' + (c.code === "needs_sso" ? "How to connect an app" : "Troubleshooting") + '</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button></div></div>';
   else body = M.page === "coupons" && has("coupons") ? vCoupons() : M.page === "notify" && has("notify") ? vNotify() : M.page === "keys" && has("keys") ? vKeys() : M.page === "audit" ? vAudit() : M.page === "insights" && has("insights") ? vInsights() : /^ins:/.test(M.page) && has("insights") ? vInsDetail(M.page.slice(4)) : /^fin/.test(M.page) && has("finance") ? vFinance() : M.page === "users" && has("users") ? vUsers() : M.page === "safety" && has("safety") ? vSafety() : M.page === "support" && has("support") ? vSupport() : vOverview();
   r.innerHTML = shell(body);
   if (M.focus) { var f = $(M.focus); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } M.focus = null; }
@@ -1551,7 +1555,7 @@ function render() {
 function loadOverview() { if (has("support")) api("support", { status: "open" }).then(function (j) { M.supUnread = (j.counts || {}).unread || 0; render(); }).catch(function () {}); return api("overview").then(function (j) { M.ov = j; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load the overview."); }); }
 function loadCoupons() { return api("coupons").then(function (j) { M.coupons = j.coupons; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load coupons."); }); }
 function loadAudit() { return api("audit").then(function (j) { M.audit = j.audit; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load the audit log."); }); }
-function authFail(e) { if (e && (e.error === "unauthorized" || e.error === "signed_out")) { M.conn[M.cur] = { state: "signin" }; render(); return true; } return false; }
+function authFail(e) { if (e && (e.error === "unauthorized" || e.error === "signed_out")) { if (M.cur === "home") M.conn.home = { state: "signin" }; else M.conn[M.cur] = { state: "error", code: "needs_sso" }; render(); return true; } return false; }
 function goPage(p, sec) {
   if (p === "fin:settings") M.finForm = null;
   if (p === "fin:prices") { M.pedit = null; loadPrices(); }
@@ -1656,7 +1660,7 @@ document.addEventListener("click", function (e) {
   if (a === "dd") { M.dd = !M.dd; render(); }
   if (a === "switch") switchTo(t.dataset.id);
   if (a === "test") connect(proj(t.dataset.id)).then(function (ok) { toast(ok ? "Connected to " + proj(t.dataset.id).name + "." : CONN_TXT[(M.conn[t.dataset.id] || {}).code] || "Sign in needed."); });
-  if (a === "signin") { M.login = t.dataset.id; M.err = ""; render(); }
+  if (a === "signin") { M.login = "home"; M.err = ""; render(); }
   if (a === "cancel-login") { M.login = null; M.err = ""; if (M.cur !== "home") switchTo("home"); else render(); }
   if (a === "new-proj") { M.pform = { color: COLORS[(M.projects.length) % COLORS.length], env: "production" }; M.err = ""; render(); }
   if (a === "edit-proj") { M.pform = Object.assign({}, proj(t.dataset.id)); M.err = ""; render(); }
@@ -1671,7 +1675,7 @@ document.addEventListener("click", function (e) {
   }
   if (a === "jump") { var el = $("h-" + t.dataset.sec); if (el) el.scrollIntoView({ behavior: "smooth" }); }
   if (a === "copy-pre") { var txt = t.parentNode.textContent.replace(/^Copy/, ""); if (navigator.clipboard) navigator.clipboard.writeText(txt); toast("Copied."); }
-  if (a === "logout") { e.preventDefault(); client().auth.signOut().then(function () { if (M.cur === "home") { M.conn = {}; } else { M.conn[M.cur] = { state: "signin" }; } render(); }); }
+  if (a === "logout") { e.preventDefault(); client(HOME).auth.signOut().then(function () { M.conn = {}; M.cur = "home"; render(); }); }
   if (a === "kind") { readForm(); M.form.kind = t.dataset.k; render(); }
   if (a === "ins-days") { M.insDays = Number(t.dataset.v); M.ins = null; M.ai = null; render(); loadInsights(); if (/^ins:/.test(M.page)) loadInsDetail(M.page.slice(4)); }
   if (a === "nav-tog") { M.navOpen = M.navOpen || {}; M.navOpen[t.dataset.v] = !M.navOpen[t.dataset.v]; render(); }
