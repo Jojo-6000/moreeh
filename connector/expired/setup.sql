@@ -213,7 +213,7 @@ returns jsonb language sql stable security definer set search_path = public as $
     'reports_open', (select count(*) from expired_bug_reports where status in ('new', 'investigating')),
     'reports_new', (select count(*) from expired_bug_reports where status = 'new'),
     'safety_open', (select count(*) from safety_events where decision = 'block' and reviewed_at is null),
-    'per_day', (select coalesce(jsonb_agg(jsonb_build_object('day', d::date, 'value', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day = d::date and action in ('scan', 'recipe')))) order by d), '[]'::jsonb)
+    'per_day', (select coalesce(jsonb_agg(jsonb_build_object('day', d::date, 'value', (select coalesce(sum(calls), 0) from use_it_up_ai_usage where day = d::date and action in ('scan', 'recipe'))) order by d), '[]'::jsonb)
                 from generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') d)
   );
 $$;
