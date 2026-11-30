@@ -146,9 +146,9 @@ a{color:#5B2EFF}
 <div id="root"></div>
 <script>
 /* ---------- projects & connections ---------- */
-// The home project (J@rd) keeps Moreeh's own settings, including the list of other projects.
+// The home project (Cuidella) keeps Moreeh's own settings, including the list of other projects.
 var HOME = {
-  id: "home", name: "J@rd", color: "#5B2EFF", env: "production", home: true,
+  id: "home", name: "Cuidella", color: "#5B2EFF", env: "production", home: true,
   supabase_url: "https://joiqrksolnlkhkedsqly.supabase.co",
   publishable_key: "sb_publishable_YKx3A2YLokGQkg5sWPF9-Q_qLt-s-t6",   // publishable key: safe in a web page
   api_url: "https://joiqrksolnlkhkedsqly.supabase.co/functions/v1/moreeh"
@@ -217,12 +217,12 @@ function vLogin(p) {
   var other = !p.home;
   return '<div class="login"><form class="card" id="f-login" data-proj="' + esc(p.id) + '"><div class="brand" style="padding:0"><span>M</span><b style="font-size:18px">Moreeh</b></div>' +
     (other ? '<div class="callout" style="margin-top:14px"><span class="pdot" style="background:' + esc(p.color) + '"></span> <b>' + esc(p.name) + '</b><br>Sign in with your admin account <b>in this app</b>. Each project has its own login.</div>'
-      : '<p class="sub" style="margin:10px 0 6px">Admin sign-in. Use your J@rd account; only admins get in.</p>') +
+      : '<p class="sub" style="margin:10px 0 6px">Admin sign-in. Use your Cuidella account; only admins get in.</p>') +
     '<label class="lab" for="em">EMAIL</label><input class="in" id="em" type="email" autocomplete="username" required>' +
     '<label class="lab" for="pw">PASSWORD</label><input class="in" id="pw" type="password" autocomplete="current-password" required>' +
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
     '<button class="b p" type="submit" style="width:100%;margin-top:16px;height:42px"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Signing in…" : "Sign in") + "</button>" +
-    (other ? '<button type="button" class="b" data-a="cancel-login" style="width:100%;margin-top:8px">Back to J@rd</button>' : "") + "</form></div>";
+    (other ? '<button type="button" class="b" data-a="cancel-login" style="width:100%;margin-top:8px">Back to Cuidella</button>' : "") + "</form></div>";
 }
 
 /* ---------- shell ---------- */
@@ -376,7 +376,7 @@ function pre(t) { return '<div class="pre"><button class="cp" data-a="copy-pre">
 function vHelp() {
   var sec = function (id, t) { return '<h2 id="h-' + id + '">' + t + "</h2>"; };
   return '<div class="help"><h1 class="h">Help</h1><div class="sub">How Moreeh works, and how to connect an app to it.</div>' +
-    '<div class="toc">' + [["how", "How it works"], ["connect", "Connect a new app"], ["jard", "J@rd (already connected)"], ["admins", "Add admins and staff"], ["trouble", "Troubleshooting"], ["safe", "Security rules"], ["dev", "For developers"]].map(function (x) { return '<button class="b s" data-a="jump" data-sec="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</div>" +
+    '<div class="toc">' + [["how", "How it works"], ["connect", "Connect a new app"], ["jard", "Cuidella (already connected)"], ["admins", "Add admins and staff"], ["trouble", "Troubleshooting"], ["safe", "Security rules"], ["dev", "For developers"]].map(function (x) { return '<button class="b s" data-a="jump" data-sec="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</div>" +
 
     sec("how", "How it works") +
     '<div class="flow"><div class="card"><b>Moreeh</b>this website</div>→<div class="card"><b>Connector</b>a small function inside each app’s server</div>→<div class="card"><b>The app’s database</b>users, tickets, coupons…</div></div>' +
@@ -393,8 +393,8 @@ function vHelp() {
     "<li><b>Sign in.</b> Use your account from that app. The project card should say <b>Connected · owner</b>. Use the project switcher at the top left to move between apps.</li></ol>" +
     "<p>The basic connector gives you Overview (users, new users, sign-ins, a sign-up chart, each box clickable) and the Audit log. More pages, such as coupons or support, need matching connector actions; see <a href=\"#\" data-a=\"jump\" data-sec=\"dev\">For developers</a>.</p>" +
 
-    sec("jard", "J@rd (already connected)") +
-    "<p>J@rd is Moreeh’s <b>home project</b>: Moreeh’s own settings, including this list of projects, are kept in J@rd’s database. J@rd’s connector is its own <code>moreeh</code> function too, with extra actions, so it has more pages (Coupons, and later Users, Safety review and Support).</p>" +
+    sec("jard", "Cuidella (already connected)") +
+    "<p>Cuidella is Moreeh’s <b>home project</b>: Moreeh’s own settings, including this list of projects, are kept in Cuidella’s database. Cuidella’s connector is its own <code>moreeh</code> function too, with extra actions, so it has more pages (Coupons, and later Users, Safety review and Support).</p>" +
 
     sec("admins", "Add admins and staff") +
     "<p>Each project has its own admin list. The person must first have an account in that app. Then run in that app’s SQL Editor:</p>" +
@@ -404,7 +404,7 @@ function vHelp() {
 
     sec("trouble", "Troubleshooting") +
     '<table class="tb"><tr><th>You see</th><th>What to do</th></tr>' +
-    "<tr><td>Wrong email or password</td><td>Use the account from <b>that app</b>, not your J@rd account (unless it’s the same email and password).</td></tr>" +
+    "<tr><td>Wrong email or password</td><td>Use the account from <b>that app</b>, not your Cuidella account (unless it’s the same email and password).</td></tr>" +
     "<tr><td>This account isn’t an admin</td><td>Do step 3 (make yourself the owner) in that app’s SQL Editor.</td></tr>" +
     "<tr><td>Can’t reach the connector</td><td>Check the function is deployed and named <code>moreeh</code>, Verify JWT is off, and the Moreeh API URL matches.</td></tr>" +
     "<tr><td>Signed out — sign in again</td><td>Sessions expire. Open the project and sign in.</td></tr>" +
@@ -421,7 +421,7 @@ function vHelp() {
     "<tr><td><code>overview</code></td><td><code>{ kpis: [{ label, value, sub, detail?, tone? }], chart?: { title, note, points: [{ day, value }] }, alerts?: [{ tone, text, sub }] }</code></td></tr>" +
     "<tr><td><code>detail</code></td><td>Called with <code>{ kind }</code> from a box’s <code>detail</code>. Returns <code>{ title, columns: [\"Email\", \"Joined:date\", \"Tickets:num\", \"Plan:tag\"], rows: [[…]] }</code></td></tr>" +
     "<tr><td><code>audit</code></td><td><code>{ audit: [{ created_at, admin_id, action, detail }] }</code></td></tr>" +
-    "<tr><td><code>coupons</code>, <code>coupon-create</code>, <code>coupon-toggle</code></td><td>Optional; add <code>\"coupons\"</code> to <code>features</code>. See J@rd’s server for the shapes.</td></tr></table>" +
+    "<tr><td><code>coupons</code>, <code>coupon-create</code>, <code>coupon-toggle</code></td><td>Optional; add <code>\"coupons\"</code> to <code>features</code>. See Cuidella’s server for the shapes.</td></tr></table>" +
     "<p>Errors: <code>401 unauthorized</code>, <code>403 not_admin</code>, <code>400 bad_action</code>.</p></div>";
 }
 
@@ -463,7 +463,7 @@ function vNewCoupon() {
   var f = M.form, shared = f.kind === "shared";
   if (M.created) {
     var c = M.created;
-    return '<div class="card" style="width:350px;padding:20px"><b style="font-size:16px">Coupon created</b><p class="sub">' + (c.codes.length > 1 ? n(c.codes.length) + " codes. <b>Download them now:</b> J@rd only stores them scrambled, so they can’t be shown again." : "Share this code:") + "</p>" +
+    return '<div class="card" style="width:350px;padding:20px"><b style="font-size:16px">Coupon created</b><p class="sub">' + (c.codes.length > 1 ? n(c.codes.length) + " codes. <b>Download them now:</b> Cuidella only stores them scrambled, so they can’t be shown again." : "Share this code:") + "</p>" +
       '<div class="codes">' + esc(c.codes.slice(0, 50).join("\n")) + (c.codes.length > 50 ? "\n… and " + (c.codes.length - 50) + " more in the CSV" : "") + "</div>" +
       '<div style="display:flex;gap:8px;margin-top:14px">' + (c.codes.length > 1 ? '<button class="b p" style="flex:1" data-a="csv">Download CSV</button>' : '<button class="b p" style="flex:1" data-a="copy">Copy code</button>') + '<button class="b" data-a="new">New coupon</button></div></div>';
   }
@@ -474,7 +474,7 @@ function vNewCoupon() {
       : '<label class="lab" for="c-count">HOW MANY CODES</label><input class="in" id="c-count" type="number" min="1" max="5000" value="' + f.count + '">') +
     '<span class="lab">GIVES (pick one or more)</span><div style="display:flex;flex-direction:column;gap:6px">' +
     chk("g-t", f.gTickets, "Tickets", '<input type="number" id="c-tickets" min="1" max="10000" value="' + f.tickets + '" aria-label="Tickets">') +
-    chk("g-p", f.gPlus, "J@rd Plus (days)", '<input type="number" id="c-plus" min="1" max="3650" value="' + f.plus_days + '" aria-label="Plus days">') +
+    chk("g-p", f.gPlus, "Cuidella Plus (days)", '<input type="number" id="c-plus" min="1" max="3650" value="' + f.plus_days + '" aria-label="Plus days">') +
     chk("g-s", f.gStorage, "Storage GB / days", '<input type="number" id="c-sgb" min="1" max="1000" value="' + f.storage_gb + '" style="width:60px;margin-left:auto" aria-label="GB"><input type="number" id="c-sdays" min="1" max="3650" value="' + f.storage_days + '" style="width:60px;margin-left:6px" aria-label="Days">') + "</div>" +
     '<div class="row2"><div><label class="lab" for="c-ends">ENDS (optional)</label><input class="in" id="c-ends" type="date" value="' + esc(f.ends || "") + '"></div>' +
     (shared ? '<div><label class="lab" for="c-max">TOTAL USES (optional)</label><input class="in" id="c-max" type="number" min="1" placeholder="no limit" value="' + esc(f.max_uses || "") + '"></div>' : "<div></div>") + "</div>" +
@@ -720,7 +720,7 @@ function keySave() {
 }
 
 /* ---------- audit ---------- */
-var ACT = { "ai.settings": "Changed AI budgets / ticket price", "finance.settings": "Changed finance settings", "user.add_tickets": "Added tickets", "user.remove_tickets": "Removed tickets", "user.give_plus": "Gave J@rd Plus", "user.end_plus": "Ended J@rd Plus", "user.hold": "Paused checks", "user.unhold": "Lifted hold", "user.suspend": "Suspended account", "user.unsuspend": "Unsuspended account", "user.reset_login": "Sent password reset", "user.note": "Added note", "user.delete": "Deleted account",
+var ACT = { "ai.settings": "Changed AI budgets / ticket price", "finance.settings": "Changed finance settings", "user.add_tickets": "Added tickets", "user.remove_tickets": "Removed tickets", "user.give_plus": "Gave Cuidella Plus", "user.end_plus": "Ended Cuidella Plus", "user.hold": "Paused checks", "user.unhold": "Lifted hold", "user.suspend": "Suspended account", "user.unsuspend": "Unsuspended account", "user.reset_login": "Sent password reset", "user.note": "Added note", "user.delete": "Deleted account",
   "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "report.status": "Changed a report’s status", "key.add": "Added a key to the schedule", "key.update": "Edited a key in the schedule", "key.delete": "Deleted a key from the schedule", "key.rotated": "Marked a key as replaced", "report.refund": "Refunded a reported check", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
 function vAudit() {
   var a = M.audit, myId = M.uid && M.uid[M.cur];
@@ -765,7 +765,7 @@ function insSummary(d, key) {
   var s = d.sales || {}, f = d.funnel || {}, e = d.engagement || {}, inv = d.inventory || {}, w = d.wishlist || {}, q = d.quality || {}, dv = d.devices || {};
   if (key === "sales") return '<div class="kpis">' +
       kcard("Tickets sold", n(s.tickets_sold) + " ◆", n(s.orders) + " orders" + (s.test_orders ? " · " + n(s.test_orders) + " test (no payment)" : ""), "", IB("sales", ["Tickets sold per day", "Orders by pack size", "Orders"])) +
-      kcard("J@rd Plus", n(s.plus_active), "active right now", "", IB("sales", ["J@rd Plus members"])) +
+      kcard("Cuidella Plus", n(s.plus_active), "active right now", "", IB("sales", ["Cuidella Plus members"])) +
       kcard("Paying users", pct(f.bought, f.signed_up) + "%", n(f.bought) + " of " + n(f.signed_up) + " new sign-ups bought", "", IB("funnel", ["Weekly sign-up groups", "Out of free tickets, not bought yet"])) +
       kcard("Coupon tickets", n(s.coupon_tickets) + " ◆", n(f.coupon_users) + " users redeemed · " + n(f.coupon_then_bought) + " bought later", "", IB("sales", ["Coupon tickets given per day", "Where free tickets came from", "Coupon campaigns"])) +
       kcard("Refunded checks", n(s.refunds), "tickets given back when a check failed", "", IB("quality", ["Failed and refunded checks per day", "Refunded checks"])) + "</div>" +
@@ -923,11 +923,11 @@ function loadConsole(refresh, days) {
 function tok(x) { x = Number(x || 0); return x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + "M" : x >= 1e3 ? (x / 1e3).toFixed(x >= 1e4 ? 0 : 1) + "k" : String(x); }
 function vConsole() {
   if (!conOk()) return "";
-  var c = M.con, head = function (pill, right) { return '<div class="conh"><div><b>Billed by Claude Console</b> ' + pill + '<div class="ks">What Anthropic actually charges, straight from your Claude Console. The rest of this page is J@rd’s own estimate from token counts.</div></div>' + (right || "") + "</div>"; };
+  var c = M.con, head = function (pill, right) { return '<div class="conh"><div><b>Billed by Claude Console</b> ' + pill + '<div class="ks">What Anthropic actually charges, straight from your Claude Console. The rest of this page is Cuidella’s own estimate from token counts.</div></div>' + (right || "") + "</div>"; };
   if (!c) return '<div class="card con">' + head('<span class="pill">Checking…</span>') + '<div class="mload" style="margin:14px 0 4px"><span></span><span></span><span></span><span></span></div></div>';
   if (!c.connected) return '<div class="card con">' + head('<span class="pill off">Not connected</span>') +
     '<ol class="consteps"><li><b>Create an Admin API key</b> in the Claude Console: Settings → Admin keys. Only organization admins can do this; an individual account first needs an organization (Settings → Organization).</li>' +
-    '<li><b>Add it to Supabase</b>: your J@rd project → Edge Functions → Secrets → add <code>ANTHROPIC_ADMIN_KEY</code>. Don’t paste the key into Moreeh or a chat. It’s a read-only reporting key, but it can see your whole organization’s usage.</li>' +
+    '<li><b>Add it to Supabase</b>: your Cuidella project → Edge Functions → Secrets → add <code>ANTHROPIC_ADMIN_KEY</code>. Don’t paste the key into Moreeh or a chat. It’s a read-only reporting key, but it can see your whole organization’s usage.</li>' +
     '<li><b>Come back and press Check again.</b> Data shows up within about 5 minutes of each AI call.</li></ol>' +
     '<button class="b s" data-a="con-refresh">Check again</button></div>';
   var right = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
@@ -944,13 +944,13 @@ function vConsole() {
   return '<div class="card con">' + head('<span class="pill on">Connected · synced ' + esc(ago(c.fetched_at)) + "</span>", right) +
     '<div class="kpis" style="margin-top:12px">' +
       kcard("Billed this period", usd(billed), "last " + (c.days || 30) + " days" + (c.workspace_id ? " · " + (c.workspace_id === "default" ? "default workspace" : c.workspace_id) : " · whole organization")) +
-      kcard("J@rd’s estimate", est ? usd(est) : "—", "from logged token counts, same period", "", IB("ai", ["AI cost per day (USD)", "Cost by step", "Latest AI calls"])) +
+      kcard("Cuidella’s estimate", est ? usd(est) : "—", "from logged token counts, same period", "", IB("ai", ["AI cost per day (USD)", "Cost by step", "Latest AI calls"])) +
       kcard("Difference", diff == null ? "—" : (diff > 0 ? "+" : "") + diff.toFixed(1) + "%", diff == null ? "no estimate yet" : Math.abs(diff) <= 10 ? "estimate is close to the bill" : diff > 0 ? "billed more than estimated: check prices or other usage" : "billed less than estimated", diff != null && Math.abs(diff) > 10 ? "bad" : diff != null ? "good" : "") +
       kcard("Tokens in / out", tok(T.i) + " / " + tok(T.o), "input incl. cache · " + n(T.s) + " web searches") + "</div>" +
-    '<div class="g2" style="margin-top:14px;align-items:start"><div><div class="kl">BILLED VS ESTIMATE PER DAY (USD, LAST 14 DAYS)</div>' + fBars(pts, [["billed", "Billed (Console)", "#5B2EFF"], ["est", "J@rd estimate", "#C9BEFF"]]) + "</div>" +
+    '<div class="g2" style="margin-top:14px;align-items:start"><div><div class="kl">BILLED VS ESTIMATE PER DAY (USD, LAST 14 DAYS)</div>' + fBars(pts, [["billed", "Billed (Console)", "#5B2EFF"], ["est", "Cuidella estimate", "#C9BEFF"]]) + "</div>" +
       "<div><div class=\"kl\">BY COST TYPE</div>" + fH((c.types || []).map(function (t) { return [CTYPE[t.type] || t.type, t.usd]; }), function (v) { return usd(v); }) + "</div></div>" +
     '<div style="overflow:auto;margin-top:12px"><table class="tb"><tr><th>Model</th><th style="text-align:right">Billed</th><th style="text-align:right">Input</th><th style="text-align:right">Cache read / write</th><th style="text-align:right">Output</th><th style="text-align:right">Searches</th></tr>' + (models || '<tr><td colspan="6" class="sub">No usage in this period.</td></tr>') + "</table></div>" +
-    (!c.workspace_id && (c.workspaces || []).length > 1 ? '<p class="ks" style="margin:10px 0 0">This includes every workspace in your organization. Pick J@rd’s workspace above so other projects don’t count as J@rd’s cost.</p>' : "") + "</div>";
+    (!c.workspace_id && (c.workspaces || []).length > 1 ? '<p class="ks" style="margin:10px 0 0">This includes every workspace in your organization. Pick Cuidella’s workspace above so other projects don’t count as Cuidella’s cost.</p>' : "") + "</div>";
 }
 function vAiUsage(noHead) {
   var d = M.ai;
@@ -1149,7 +1149,7 @@ function userAction(op) {
 var SREASON = { minor: "Possible child safety", sexual: "Sexual content", person: "Person", animal: "Live animal", document: "ID / document", restricted: "Restricted item" };
 function vSafety() {
   var d = M.saf;
-  var head = '<h1 class="h">Safety review</h1><div class="sub">Accounts paused after a photo was refused as possible child-safety content. J@rd never keeps refused photos, so decide from the account history.</div>';
+  var head = '<h1 class="h">Safety review</h1><div class="sub">Accounts paused after a photo was refused as possible child-safety content. Cuidella never keeps refused photos, so decide from the account history.</div>';
   if (!d) return head + '<p class="sub">Loading…</p>';
   var mg = canManage(), counts = d.counts || {};
   var holds = (d.holds || []).length ? d.holds.map(function (h) {
@@ -1264,7 +1264,7 @@ function sendReply(status, only) {
 var FIN = [["fin", "Overview"], ["fin:revcost", "Revenue vs. Cost Over Time"], ["fin:bridge", "Net Profit Bridge"], ["fin:volume", "Ticket Volume: Sold vs. Used"], ["fin:tiers", "Revenue & Margin by Ticket Tier"], ["fin:channels", "Sales Channel Performance"], ["fin:budget", "Budget vs. Actual"], ["fin:costs", "Cost Breakdown"], ["fin:prices", "Prices by Country"], ["fin:settings", "Finance settings"]];
 var FIN_TITLES = ["Ticket Revenue & Profitability Dashboard", "Event Ticketing & Financial Performance Overview", "Box Office Financial Summary", "Ticketing Operations & Margin Tracker", "Event P&L (Profit & Loss) Dashboard"];
 var FIN_NAV = { "fin:revcost": "Revenue vs. Cost", "fin:bridge": "Profit bridge", "fin:volume": "Sold vs. used", "fin:tiers": "By ticket tier", "fin:channels": "Sales channels", "fin:budget": "Budget vs. actual", "fin:costs": "Cost breakdown", "fin:prices": "Prices by country", "fin:settings": "Settings", fin: "Overview" };
-var TIER = { starter: "10 tickets", popular: "30 tickets", power: "80 tickets", plus: "J@rd Plus · monthly", plusyear: "J@rd Plus · yearly", st5: "+5 GB storage", st25: "+25 GB storage", st100: "+100 GB storage" };
+var TIER = { starter: "10 tickets", popular: "30 tickets", power: "80 tickets", plus: "Cuidella Plus · monthly", plusyear: "Cuidella Plus · yearly", st5: "+5 GB storage", st25: "+25 GB storage", st100: "+100 GB storage" };
 var CHAN = { fpx: "FPX online banking", card: "Card", tng: "Touch ’n Go", grab: "GrabPay", google_play: "Google Play", demo: "Demo top-up", unknown: "Not recorded" };
 var AIK = { quick: "Quick checks", deep: "Deep checks", watch: "Wishlist watches", price_alert: "Plus price alerts", econ: "Economy refresh" };
 function rm(x, d) { x = Number(x || 0); var neg = x < 0; x = Math.abs(x); return (neg ? "−" : "") + "RM " + x.toLocaleString(undefined, { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); }
@@ -1346,7 +1346,7 @@ function fH(rows, fmt, col) {
 function finAiChip() {
   var c = M.finCon; if (!c || !c.connected || c.error || !c.per_day) return "";
   var src = finAiSrc();
-  return '<div class="seg" title="Where the AI cost in this P&amp;L comes from"><button class="b' + (src === "console" ? " on" : "") + '" data-a="fin-ai" data-v="console">AI: Console billed</button><button class="b' + (src === "app" ? " on" : "") + '" data-a="fin-ai" data-v="app">AI: J@rd estimate</button></div>';
+  return '<div class="seg" title="Where the AI cost in this P&amp;L comes from"><button class="b' + (src === "console" ? " on" : "") + '" data-a="fin-ai" data-v="console">AI: Console billed</button><button class="b' + (src === "app" ? " on" : "") + '" data-a="fin-ai" data-v="app">AI: Cuidella estimate</button></div>';
 }
 function finHead(title, sub, back) {
   var days = M.finDays || 30;
@@ -1483,7 +1483,7 @@ function vPrices() {
   var ctry = ((M.fin || {}).countries || []), tot = ctry.reduce(function (a, x) { return a + Number(x.revenue); }, 0);
   var names = {}; mk.forEach(function (m) { names[m.country] = m.name; });
   return finHead(title, "", true) +
-    '<div class="card" style="margin-top:14px;border-left:4px solid #5B2EFF"><b>How these prices are used</b><p class="ks" style="margin:6px 0 0;line-height:1.55">The J@rd app shows each user the prices for their market and records sales at that price. Only countries marked <b>Live</b> appear in the app. When Google Play billing goes live, set the same prices in Play Console (Monetize → Products), because Google Play charges whatever is set there.</p></div>' +
+    '<div class="card" style="margin-top:14px;border-left:4px solid #5B2EFF"><b>How these prices are used</b><p class="ks" style="margin:6px 0 0;line-height:1.55">The Cuidella app shows each user the prices for their market and records sales at that price. Only countries marked <b>Live</b> appear in the app. When Google Play billing goes live, set the same prices in Play Console (Monetize → Products), because Google Play charges whatever is set there.</p></div>' +
     '<div class="card" style="margin-top:14px;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>Prices</b><button class="b l" data-a="price-new">+ Add country</button></div><table class="tb" style="margin-top:8px"><tr><th>Country</th><th>Status</th>' + PPROD.map(function (x) { return '<th style="text-align:right">' + esc(x[1]) + "</th>"; }).join("") + "<th></th></tr>" + (rows || '<tr><td colspan="11" class="ks">No countries yet.</td></tr>') + "</table></div>" +
     (M.pedit ? vPriceForm() : "") +
     '<div class="card" style="margin-top:14px;overflow:auto"><b>Price per ticket and margin (RM)</b><p class="ks" style="margin:4px 0 8px">Price per ticket in RM, then what’s left per ticket after ' + s.tax + "% tax, " + s.sf + "% store fee and " + s.pf + "% payment fee" + (aipt == null ? ". Open Finance once to include AI cost." : ", minus AI cost of " + rm(aipt) + " per ticket used (last " + (M.finDays || 30) + " days).") + "</p>" +
