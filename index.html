@@ -932,7 +932,7 @@ function vUser() {
   var mg = canManage();
   var actions = '<div class="card"><b>Actions</b>' +
     (mg ? '<div class="act"><span>Tickets</span><input class="in" id="ua-n" type="number" min="-1000" max="1000" placeholder="e.g. 5 or -2" style="width:120px"><button class="b s p" data-a="ua" data-op="add_tickets">Apply</button></div>' +
-      '<div class="act"><span>J@rd Plus</span><input class="in" id="ua-days" type="number" min="1" max="365" value="30" style="width:80px"><span class="ks">days</span><button class="b s p" data-a="ua" data-op="give_plus">' + (plus ? "Extend" : "Give") + "</button>" + (plus ? '<button class="b s r" data-a="ua" data-op="end_plus">End Plus</button>' : "") + "</div>" +
+      '<div class="act"><span>Cuidella Plus</span><input class="in" id="ua-days" type="number" min="1" max="365" value="30" style="width:80px"><span class="ks">days</span><button class="b s p" data-a="ua" data-op="give_plus">' + (plus ? "Extend" : "Give") + "</button>" + (plus ? '<button class="b s r" data-a="ua" data-op="end_plus">End Plus</button>' : "") + "</div>" +
       '<label class="act" style="cursor:pointer"><input type="checkbox" id="ua-tell" checked> <span class="ks">Tell the user in the app when I add tickets or Plus</span></label>' +
       '<div class="act"><span>Checks</span>' + (held ? '<button class="b s" data-a="ua" data-op="unhold">Lift hold</button>' : '<button class="b s" data-a="ua" data-op="hold">Pause checks (hold)</button>') +
       (susp ? '<button class="b s" data-a="ua" data-op="unsuspend">Unsuspend</button>' : '<button class="b s r" data-a="ua" data-op="suspend">Suspend account</button>') + "</div>" : "") +
@@ -951,8 +951,40 @@ function vUser() {
   return back + '<div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap"><h1 class="h">' + esc(u.email || "User") + "</h1>" + ustatus({ hold: susp ? "suspend" : held ? "hold" : null }) + (plus ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus until ' + day(u.plan_until) + "</span>" : "") + "</div>" +
     '<div class="sub">' + esc([u.name, u.currency, u.lang, "joined " + day(u.created_at)].filter(Boolean).join(" · ")) + ' · User ID ' + (u.id ? uidCell(u.id) : "—") + '</div>' +
     '<div class="kpis">' + kcard("Tickets", n(d.tickets) + " ◆", "current balance") + kcard("Checks", n(c.checks), n(c.deep) + " deep") + kcard("Items", n(c.items), n(c.watches) + " on wishlist") + kcard("Sessions", n(c.sessions_30d), "last 30 days") +
-    kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + "</div>" +
+    kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + "</div>" + userEcon(d.econ) +
     '<div class="g2" style="margin-top:14px;align-items:start"><div style="display:flex;flex-direction:column;gap:14px">' + actions + notes + threads + '</div><div style="display:flex;flex-direction:column;gap:14px">' + ledger + hist + "</div></div>";
+}
+// One user's money and usage: revenue, cost, profit, AI cost per ticket, check types, promotions, time in the app.
+function hm(sec) { sec = Math.round(Number(sec || 0)); if (sec < 60) return sec + "s"; var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? h + "h " + m + "m" : m + "m"; }
+function userEcon(e) {
+  if (!e) return "";
+  var f = e.fees || {}, rev = Number(e.revenue || 0), store = rev * (Number(f.store_pct || 0) + Number(f.payment_pct || 0)) / 100, tax = rev * Number(f.tax_pct || 0) / 100, ai = Number(e.ai_cost || 0);
+  var cost = ai + store + tax, profit = rev - cost, perT = e.check_tickets > 0 ? Number(e.check_ai_cost || 0) / e.check_tickets : 0;
+  var since = e.ai_since ? " since " + day(e.ai_since) : "";
+  var kp = '<div class="kpis" style="margin-top:14px">' +
+    kcard("Revenue", usd(rev), rev ? n(e.purchases.length) + " purchase" + (e.purchases.length === 1 ? "" : "s") + (e.revenue_test ? (e.revenue_test >= rev ? " · all test purchases" : " · " + usd(e.revenue_test) + " from test purchases") : "") : "hasn’t paid yet") +
+    kcard("Total cost", usd(cost), "AI " + usd(ai) + " · store fees " + usd(store) + " · tax " + usd(tax)) +
+    kcard("Nett profit", '<span style="color:' + (profit >= 0 ? "#137A3D" : "#B3261E") + '">' + (profit < 0 ? "−" : "") + usd(Math.abs(profit)) + "</span>", rev ? Math.round(profit / rev * 100) + "% margin" : "no revenue yet", profit < 0 ? "warn" : "") +
+    kcard("AI cost per ticket", e.check_tickets > 0 ? usd(perT, perT < 0.1 ? 3 : 2) : "—", e.check_tickets > 0 ? n(e.check_tickets) + " tickets on checks" + since : "no checks logged yet") +
+    kcard("Engagement time", hm((e.engagement || {}).total_s), n((e.engagement || {}).sessions) + " sessions · avg " + hm((e.engagement || {}).avg_s)) + "</div>";
+  var t = e.types || {}, rows = [["Quick check", t.quick], ["Quick price", t.quick_price], ["Quick (type not recorded)", t.quick_unknown], ["Deep Check", t.deep], ["Deep price check", t.deep_price], ["Deep Check Ultra", t.ultra], ["Price alerts & wishlist", t.alerts], ["Failed (refunded)", t.failed]].filter(function (r) { return r[1] > 0; });
+  var tot = rows.reduce(function (s2, r) { return r[0].indexOf("Failed") === 0 || r[0].indexOf("Price alerts") === 0 ? s2 : s2 + r[1]; }, 0);
+  var types = '<div class="card"><b>Type of checks</b><div class="ks" style="margin-top:2px">' + n(tot) + " checks done</div>" + (rows.length ? rows.map(function (r) {
+    var pct = tot && r[0].indexOf("Failed") !== 0 && r[0].indexOf("Price alerts") !== 0 ? Math.round(r[1] / tot * 100) : null;
+    return '<div style="margin-top:10px"><div style="display:flex;justify-content:space-between;font-size:13px"><span>' + esc(r[0]) + '</span><b>' + n(r[1]) + (pct != null ? ' <span class="ks">· ' + pct + "%</span>" : "") + "</b></div>" +
+      (pct != null ? '<div style="height:6px;border-radius:3px;background:#EEE9FF;margin-top:4px"><div style="height:6px;border-radius:3px;background:#5B2EFF;width:' + pct + '%"></div></div>' : "") + "</div>";
+  }).join("") : '<div class="sub" style="margin-top:8px">No checks yet.</div>') + "</div>";
+  var p = e.promos || {}, ft = p.free_tickets || {}, FL = { signup: "Welcome tickets", bonus: "Tutorial bonus", coupon: "Coupon tickets", referral: "Referral tickets", adjust: "Added by an admin", reward: "Rewards" };
+  var pr = (p.coupons || []).map(function (c) { return [day(c.at), "Coupon" + (c.campaign ? " · " + c.campaign : ""), [c.tickets && "+" + c.tickets + " tickets", c.plus_days && c.plus_days + " days Plus", c.storage_gb && c.storage_gb + " GB"].filter(Boolean).join(", ")]; });
+  if (p.trial_at) pr.push([day(p.trial_at), "Plus free trial", "7 days"]);
+  if (p.referred_by) pr.push(["", "Joined through a referral", "from " + p.referred_by]);
+  if (p.referred) pr.push(["", "Referred friends", n(p.referred)]);
+  Object.keys(ft).forEach(function (k) { if (k !== "coupon") pr.push(["", FL[k] || k, "+" + n(ft[k]) + " tickets"]); });
+  var promos = '<div class="card"><b>Promotion use</b>' + (pr.length ? '<table class="tb" style="margin-top:6px">' + pr.map(function (r) { return '<tr><td class="ks" style="width:90px">' + esc(r[0]) + "</td><td>" + esc(r[1]) + '</td><td style="text-align:right"><b>' + esc(r[2]) + "</b></td></tr>"; }).join("") + "</table>" : '<div class="sub" style="margin-top:8px">No promotions used.</div>') + "</div>";
+  var g = e.engagement || {};
+  var eng = '<div class="card"><b>Engagement time</b><table class="tb" style="margin-top:6px">' + [["Total time in the app", hm(g.total_s)], ["Last 30 days", hm(g.last30_s) + " · " + n(g.sessions_30d) + " sessions"], ["Average session", hm(g.avg_s)], ["Days active", n(g.active_days)], ["First and last visit", g.first ? day(g.first) + " → " + day(g.last) : "—"]].map(function (r) { return "<tr><td>" + r[0] + '</td><td style="text-align:right"><b>' + esc(r[1]) + "</b></td></tr>"; }).join("") + '</table><div class="ks" style="margin-top:6px">Sessions are counted while the app is open; a single session counts at most 3 hours.</div></div>';
+  var note = '<div class="ks" style="margin-top:8px">Revenue uses list prices (USD). Total cost = AI cost + store fees (' + (Number(f.store_pct || 0) + Number(f.payment_pct || 0)) + "%) + tax (" + Number(f.tax_pct || 0) + "%) from Finance settings. AI costs are logged" + since + "; server and storage costs aren’t split per user." + (e.ai_unpriced ? " " + n(e.ai_unpriced) + " AI calls have no price yet." : "") + "</div>";
+  return kp + note + '<div class="g3" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:14px;align-items:start">' + types + promos + eng + "</div>";
 }
 function loadUsers() { M.users = null; render(); return api("users", { q: M.uq || "", filter: M.uf || "all" }).then(function (j) { M.users = j.users || []; render(); }).catch(function (e) { authFail(e) || toast("Couldn’t load users."); }); }
 function openUser(id) { M.page = "users"; M.usel = id; M.udata = null; M.uact = {}; render(); return api("user", { id: id }).then(function (j) { if (M.usel === id) { M.udata = j; render(); } }).catch(function (e) { authFail(e) || toast("Couldn’t load that user."); }); }
