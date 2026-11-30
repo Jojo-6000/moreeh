@@ -215,7 +215,7 @@ function vLogin(p) {
 }
 
 /* ---------- shell ---------- */
-var NAV = [["overview", "▦", "Overview"], ["insights", "◔", "Insights"], ["finance", "¤", "Finance"], ["users", "◉", "Users"], ["support", "✉", "Support"], ["safety", "⚑", "Safety review"], ["coupons", "◆", "Coupons"], ["notify", "✦", "Notifications"], ["audit", "≡", "Audit log"]];
+var NAV = [["overview", "▦", "Overview"], ["insights", "◔", "Insights"], ["finance", "¤", "Finance"], ["users", "◉", "Users"], ["support", "✉", "Support"], ["safety", "⚑", "Safety review"], ["coupons", "◆", "Coupons"], ["notify", "✦", "Notifications"], ["keys", "⚿", "Key monitoring"], ["audit", "≡", "Audit log"]];
 function shell(body) {
   var p = proj(), m = me() || {};
   var nav = NAV.filter(function (x) { return x[0] === "overview" || x[0] === "audit" || (has(x[0]) && !(x[0] === "finance" && role() === "support")); }).map(function (x) {
@@ -626,9 +626,91 @@ function nfImage(file) {
   img.src = url;
 }
 
+/* ---------- key monitoring ---------- */
+// Health of the secret keys the server holds, plus a schedule of every key's dates. Key values are never shown or stored here.
+var KCHECKS = [["", "No automatic check"], ["anthropic_api", "Anthropic API key"], ["anthropic_admin", "Anthropic Admin key"], ["fcm", "Firebase service account"], ["supabase_secret", "Supabase secret key"], ["cron", "Scheduled jobs token"]];
+var KST = { ok: ["#DDF7C8", "#1F5C08", "Working"], warn: ["#FFF1E0", "#7A4400", "Check"], fail: ["#FFE3DE", "#8A1C0A", "Not working"] };
+function loadKeys(refresh) {
+  M.kbusy = !!refresh; if (refresh) render();
+  return api("keys", { refresh: !!refresh }).then(function (j) { M.keys = j.keys || []; M.khealth = j.health || null; M.kdue = j.due || []; M.kbusy = false; render(); })
+    .catch(function (e) { M.kbusy = false; authFail(e) || toast(e && e.error === "not_allowed" ? "Only owners and admins can see keys." : "Couldn’t load keys."); render(); });
+}
+function kNext(k) {
+  var c = [];
+  if (k.expires_on) c.push([k.expires_on, "Expires"]);
+  var base = k.last_rotated || k.created_on;
+  if (k.rotate_months && base) { var d = new Date(base + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + Number(k.rotate_months)); c.push([d.toISOString().slice(0, 10), "Replace"]); }
+  c.sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+  return c[0] || null;
+}
+function kDays(ymd) { var t = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z"); return Math.round((Date.parse(ymd + "T00:00:00Z") - t) / 864e5); }
+function kDueTag(k) {
+  var nx = kNext(k);
+  if (!nx) return '<span class="tag" style="background:#F1EFF8;color:#6B6290">' + (k.rotate_months || k.expires_on ? "Add a start date" : "Only if leaked") + "</span>";
+  var d = kDays(nx[0]), bg = d < 0 ? ["#FFE3DE", "#8A1C0A"] : d <= 14 ? ["#FFF1E0", "#7A4400"] : ["#DDF7C8", "#1F5C08"];
+  var txt = d < 0 ? nx[1] + " overdue by " + (-d) + " day" + (d === -1 ? "" : "s") : d === 0 ? nx[1] + " today" : nx[1] + " in " + d + " day" + (d === 1 ? "" : "s");
+  return '<span class="tag" style="background:' + bg[0] + ";color:" + bg[1] + '">' + esc(txt) + '</span><div class="ks" style="margin-top:3px">' + day(nx[0] + "T00:00:00Z") + "</div>";
+}
+function kHealthCard() {
+  var h = M.khealth;
+  var rows = !h ? '<div class="sub" style="margin-top:10px">Checking…</div>' : h.checks.map(function (c) {
+    var st = KST[c.status] || KST.warn, info = c.info;
+    var extra = info ? '<div class="ks" style="margin-top:2px">In Anthropic: “' + esc(info.name || "unnamed") + "”" + (info.hint ? " · " + esc(info.hint) : "") + (info.created_at ? " · created " + day(info.created_at) : "") + " · " + (info.expires_at ? "<b>expires " + day(info.expires_at) + "</b>" : "no expiry date") + "</div>" : "";
+    return '<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid #F1EEFA"><span aria-hidden="true" style="flex:none;width:10px;height:10px;border-radius:5px;margin-top:5px;background:' + st[1] + '"></span>' +
+      '<div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>' + esc(c.label) + '</b><span class="tag" style="background:' + st[0] + ";color:" + st[1] + '">' + st[2] + '</span></div><div class="ks" style="margin-top:2px">' + esc(c.what) + " · " + esc(c.detail) + "</div>" + extra + "</div></div>";
+  }).join("");
+  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b style="font-size:16px">Key health</b><div class="ks" style="margin-top:2px">' + (h ? "Checked " + ago(h.at) + " · checks again every morning at 9:13 and tells admins if something breaks" : "") + '</div></div><button class="b s" data-a="keys-check"' + (M.kbusy ? " disabled" : "") + ">" + (M.kbusy ? "Checking…" : "Check now") + "</button></div>" + rows +
+    '<div class="ks" style="margin-top:10px">Brevo and the auto-deploy token can’t be tested from here. If sign-up emails stop arriving or a GitHub deploy fails, check those first.</div></div>';
+}
+function kApps() { var seen = {}; ["Cuidella", "Moreeh", "Aurocene website"].concat((M.keys || []).map(function (k) { return k.app; })).forEach(function (a) { if (a) seen[a] = 1; }); return Object.keys(seen); }
+function kForm() {
+  var k = M.kedit; if (!k) return "";
+  function f(id, label, val, type, ph, extra) { return '<div style="flex:1;min-width:180px"><label class="lab" for="kf-' + id + '">' + label + '</label><input class="in" id="kf-' + id + '" type="' + (type || "text") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + ' value="' + esc(val == null ? "" : val) + '"' + (extra || "") + "></div>"; }
+  return '<form class="card" id="f-key" style="margin-top:14px;border:2px solid #5B2EFF"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">' + (k.id ? "Edit key" : "Add a key") + '</b><button type="button" class="b s" data-a="key-cancel">Cancel</button></div>' +
+    '<div class="err" style="margin-top:10px;background:#FFF1E0;color:#7A4400;border:0">Only the key’s details go here: never paste the key itself.</div>' +
+    '<div class="row2" style="display:flex;gap:12px;flex-wrap:wrap">' + f("app", "APP", k.app || "Cuidella", "text", "e.g. Cuidella", ' maxlength="60" list="kf-apps"') + '<datalist id="kf-apps">' + kApps().map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist>" + f("name", "KEY NAME", k.name, "text", "e.g. Anthropic API key", ' maxlength="80" required') + f("service", "SERVICE", k.service, "text", "e.g. Anthropic", ' maxlength="60"') + "</div>" +
+    '<div style="display:flex;gap:12px;flex-wrap:wrap">' + f("stored_in", "WHERE IT’S STORED", k.stored_in, "text", "e.g. Supabase secret ANTHROPIC_API_KEY", ' maxlength="160"') + f("purpose", "WHAT IT DOES", k.purpose, "text", "e.g. Runs AI checks", ' maxlength="200"') + "</div>" +
+    '<div style="display:flex;gap:12px;flex-wrap:wrap">' + f("created_on", "CREATED ON", k.created_on, "date") + f("expires_on", "EXPIRES ON (if any)", k.expires_on, "date") + f("last_rotated", "LAST REPLACED", k.last_rotated, "date") +
+    '<div style="flex:1;min-width:160px"><label class="lab" for="kf-rotate">REPLACE EVERY</label><select class="in" id="kf-rotate"><option value="">Only if leaked</option>' + [1, 3, 6, 12, 24].map(function (m) { return '<option value="' + m + '"' + (Number(k.rotate_months) === m ? " selected" : "") + ">" + (m === 1 ? "month" : m === 12 ? "year" : m === 24 ? "2 years" : m + " months") + "</option>"; }).join("") + "</select></div></div>" +
+    '<div style="display:flex;gap:12px;flex-wrap:wrap">' + f("console_url", "WHERE TO MANAGE IT (link)", k.console_url, "url", "https://…", ' maxlength="300"') +
+    '<div style="flex:1;min-width:180px"><label class="lab" for="kf-check">AUTOMATIC CHECK</label><select class="in" id="kf-check">' + KCHECKS.map(function (c) { return '<option value="' + c[0] + '"' + ((k.health_check || "") === c[0] ? " selected" : "") + ">" + c[1] + "</option>"; }).join("") + "</select></div></div>" +
+    '<label class="lab" for="kf-notes">NOTES</label><textarea class="in" id="kf-notes" rows="2" maxlength="600" style="height:auto;padding:10px 12px;font:inherit;resize:vertical">' + esc(k.notes || "") + "</textarea>" +
+    (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
+    '<button class="b p" style="margin-top:14px;height:40px;padding:0 22px">' + (k.id ? "Save changes" : "Add key") + "</button></form>";
+}
+function vKeys() {
+  var list = M.keys, cm = canManage(), due = M.kdue || [];
+  var health = M.khealth ? M.khealth.checks : [];
+  var rows = !list ? '<tr><td colspan="8" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="8" class="sub">No keys yet. Add the first one.</td></tr>' : list.map(function (k) {
+    var hc = k.health_check && health.filter(function (c) { return c.id === k.health_check; })[0], st = hc ? KST[hc.status] || KST.warn : null;
+    return '<tr><td><span class="tag" style="background:#EEE9FF;color:#3A1FA8;white-space:nowrap">' + esc(k.app || "—") + '</span></td><td style="max-width:280px;white-space:normal"><div style="display:flex;gap:8px;align-items:center">' + (st ? '<span title="' + esc(st[2]) + '" aria-label="' + esc(st[2]) + '" style="flex:none;width:9px;height:9px;border-radius:5px;background:' + st[1] + '"></span>' : '<span style="flex:none;width:9px"></span>') + "<b>" + esc(k.name) + '</b></div><div class="ks" style="margin-left:17px">' + esc([k.service, k.purpose].filter(Boolean).join(" · ")) + "</div>" +
+      (k.notes ? '<div class="ks" style="margin-left:17px;margin-top:2px;color:#6B6290">' + esc(k.notes) + "</div>" : "") + '</td><td class="ks" style="max-width:190px;white-space:normal;overflow-wrap:anywhere">' + esc(k.stored_in || "—") + (k.console_url ? '<div><a href="' + esc(k.console_url) + '" target="_blank" rel="noopener">Manage ↗</a></div>' : "") +
+      "</td><td>" + (k.created_on ? day(k.created_on + "T00:00:00Z") : '<span class="ks">—</span>') + (k.last_rotated && k.last_rotated !== k.created_on ? '<div class="ks">replaced ' + day(k.last_rotated + "T00:00:00Z") + "</div>" : "") + "</td><td>" + (k.expires_on ? day(k.expires_on + "T00:00:00Z") : '<span class="ks">Never</span>') +
+      '</td><td class="ks">' + (k.rotate_months ? "every " + (k.rotate_months === 12 ? "year" : k.rotate_months === 24 ? "2 years" : k.rotate_months + " month" + (k.rotate_months === 1 ? "" : "s")) : "only if leaked") + "</td><td>" + kDueTag(k) + "</td>" +
+      '<td style="text-align:right">' + (cm ? '<div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;min-width:118px"><button class="b s" data-a="key-rotated" data-id="' + esc(k.id) + '" title="I replaced this key today">Replaced today</button><div style="display:flex;gap:4px"><button class="b s" style="flex:1" data-a="key-edit" data-id="' + esc(k.id) + '">Edit</button><button class="b s r" style="flex:1" data-a="key-del" data-id="' + esc(k.id) + '" aria-label="Delete ' + esc(k.name) + '">Delete</button></div></div>' : "") + "</td></tr>";
+  }).join("");
+  var banner = due.length ? '<div class="card" style="margin-top:14px;border-left:4px solid ' + (due.some(function (d) { return d.overdue; }) ? "#B3261E" : "#E08A00") + '"><b>' + due.length + " key" + (due.length === 1 ? " needs" : "s need") + " attention</b>" + due.map(function (d) { return '<div class="ks" style="margin-top:3px">' + esc((d.app ? d.app + " · " : "") + d.name) + ": " + esc(d.why) + " " + (d.overdue ? "was due " : "on ") + day(d.due + "T00:00:00Z") + "</div>"; }).join("") + "</div>" : "";
+  return '<h1 class="h">Key monitoring</h1><div class="sub">Whether Cuidella’s secret keys work, and when each one expires or should be replaced. Key values are never shown or stored here.</div>' +
+    '<div style="margin-top:16px">' + kHealthCard() + "</div>" + banner +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px"><h2 style="font-size:16px;margin:0">Key schedule</h2>' + (cm ? '<button class="b p" data-a="key-add">＋ Add key</button>' : "") + "</div>" + kForm() +
+    '<div class="card" style="margin-top:10px;overflow:auto"><table class="tb"><tr><th>App</th><th>Key</th><th>Stored in</th><th>Created</th><th>Expires</th><th>Replace</th><th>Next due</th><th></th></tr>' + rows + "</table></div>" +
+    '<div class="ks" style="margin-top:8px">“Replaced today” sets today as the new start date and asks for the new key’s expiry date. Moreeh tells admins by notification 14 days before a key is due.</div>';
+}
+function keyRead() {
+  function v(id) { var e = $("kf-" + id); return e ? e.value.trim() : ""; }
+  return { id: M.kedit && M.kedit.id, app: v("app"), name: v("name"), service: v("service"), stored_in: v("stored_in"), purpose: v("purpose"), created_on: v("created_on"), expires_on: v("expires_on"), last_rotated: v("last_rotated"), rotate_months: v("rotate"), console_url: v("console_url"), health_check: v("check"), notes: ($("kf-notes") || {}).value || "" };
+}
+var KERR = { no_name: "Give the key a name.", looks_like_key: "That looks like an actual key. Only add its details, never the key itself.", bad_url: "The link must start with https://", not_allowed: "Only owners and admins can change keys." };
+function keySave() {
+  var k = keyRead(); M.err = "";
+  if (!k.name) { M.err = KERR.no_name; render(); return; }
+  if ([k.app, k.name, k.service, k.stored_in, k.purpose, k.notes, k.console_url].some(function (x) { return /(sk-ant-|sb_secret_|eyJ[A-Za-z0-9_-]{20,}|-----BEGIN|xkeysib-|xsmtpsib-|AIza[0-9A-Za-z_-]{20,})/.test(String(x || "")); })) { M.err = KERR.looks_like_key; M.kedit = k; render(); return; }
+  api("key-save", { key: k }).then(function () { M.kedit = null; toast("Saved."); loadKeys(); }).catch(function (e) { M.err = KERR[e && e.error] || "Couldn’t save."; M.kedit = k; render(); });
+}
+
 /* ---------- audit ---------- */
 var ACT = { "ai.settings": "Changed AI budgets / ticket price", "finance.settings": "Changed finance settings", "user.add_tickets": "Added tickets", "user.remove_tickets": "Removed tickets", "user.give_plus": "Gave J@rd Plus", "user.end_plus": "Ended J@rd Plus", "user.hold": "Paused checks", "user.unhold": "Lifted hold", "user.suspend": "Suspended account", "user.unsuspend": "Unsuspended account", "user.reset_login": "Sent password reset", "user.note": "Added note", "user.delete": "Deleted account",
-  "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "report.status": "Changed a report’s status", "report.refund": "Refunded a reported check", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
+  "safety.clear": "Cleared safety hold", "safety.ask": "Asked user about a photo", "safety.suspend_report": "Suspended after safety review", "support.reply": "Replied to support", "support.note": "Internal support note", "support.status": "Changed support status", "coupon.create": "Created coupon", "coupon.on": "Switched coupon on", "coupon.off": "Switched coupon off", "notify.send": "Sent a notification", "report.status": "Changed a report’s status", "key.add": "Added a key to the schedule", "key.update": "Edited a key in the schedule", "key.delete": "Deleted a key from the schedule", "key.rotated": "Marked a key as replaced", "report.refund": "Refunded a reported check", "notify.recall": "Recalled a notification", "project.add": "Added project", "project.update": "Edited project", "project.remove": "Removed project" };
 function vAudit() {
   var a = M.audit, myId = M.uid && M.uid[M.cur];
   return '<h1 class="h">Audit log</h1><div class="sub">Every admin action in ' + esc(proj().name) + ', newest first.</div><div class="card" style="margin-top:16px"><table class="tb"><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>' +
@@ -1440,7 +1522,7 @@ function render() {
   else if (!c || c.state === "checking") body = '<div class="connl"><div class="mload"><span></span><span></span><span></span></div><p class="sub" style="margin:0">Connecting to ' + esc(p.name) + "…</p></div>";
   else if (c.state === "signin") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:520px"><b>Sign in to this project</b><p class="ks">Each app has its own admin login.</p><button class="b p" data-a="signin" data-id="' + esc(p.id) + '">Sign in to ' + esc(p.name) + "</button></div>";
   else if (c.state === "error") body = '<h1 class="h">' + esc(p.name) + '</h1><div class="card" style="margin-top:16px;max-width:620px;border-left:4px solid #B3261E"><b>' + esc(CONN_TXT[c.code] || c.code) + '</b><p class="ks">See <a href="#" data-p="help" data-sec="trouble">Troubleshooting</a>.</p><div style="display:flex;gap:8px"><button class="b" data-a="test" data-id="' + esc(p.id) + '">Try again</button><button class="b" data-a="signin" data-id="' + esc(p.id) + '">Sign in with another account</button></div></div>';
-  else body = M.page === "coupons" && has("coupons") ? vCoupons() : M.page === "notify" && has("notify") ? vNotify() : M.page === "audit" ? vAudit() : M.page === "insights" && has("insights") ? vInsights() : /^ins:/.test(M.page) && has("insights") ? vInsDetail(M.page.slice(4)) : /^fin/.test(M.page) && has("finance") ? vFinance() : M.page === "users" && has("users") ? vUsers() : M.page === "safety" && has("safety") ? vSafety() : M.page === "support" && has("support") ? vSupport() : vOverview();
+  else body = M.page === "coupons" && has("coupons") ? vCoupons() : M.page === "notify" && has("notify") ? vNotify() : M.page === "keys" && has("keys") ? vKeys() : M.page === "audit" ? vAudit() : M.page === "insights" && has("insights") ? vInsights() : /^ins:/.test(M.page) && has("insights") ? vInsDetail(M.page.slice(4)) : /^fin/.test(M.page) && has("finance") ? vFinance() : M.page === "users" && has("users") ? vUsers() : M.page === "safety" && has("safety") ? vSafety() : M.page === "support" && has("support") ? vSupport() : vOverview();
   r.innerHTML = shell(body);
   if (M.focus) { var f = $(M.focus); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } M.focus = null; }
 }
@@ -1453,7 +1535,7 @@ function goPage(p, sec) {
   if (p === "fin:prices") { M.pedit = null; loadPrices(); }
   M.page = p; M.err = ""; M.dd = false; render();
   var c = M.conn[M.cur];
-  if (c && c.state === "ok") { if (p === "overview") loadOverview(); if (p === "coupons") loadCoupons(); if (p === "notify") { loadBroadcasts(); nfCount(); } if (p === "audit") loadAudit(); if (p === "insights") loadInsights(); if (/^ins:/.test(p)) { if (!M.ins) loadInsights(); else if (p === "ins:ai" && has("ai_usage")) loadAi(); M.idet = null; loadInsDetail(p.slice(4)); } if (/^fin/.test(p)) { if (!M.fin) loadFinance(); M.navOpen = M.navOpen || {}; M.navOpen.finance = true; } if (/^ins/.test(p)) { M.navOpen = M.navOpen || {}; M.navOpen.insights = true; } if (p === "users") { M.usel = null; loadUsers(); } if (p === "safety") loadSafety(); if (p === "support") loadSupport(); }
+  if (c && c.state === "ok") { if (p === "overview") loadOverview(); if (p === "coupons") loadCoupons(); if (p === "keys") { M.kedit = null; loadKeys(); } if (p === "notify") { loadBroadcasts(); nfCount(); } if (p === "audit") loadAudit(); if (p === "insights") loadInsights(); if (/^ins:/.test(p)) { if (!M.ins) loadInsights(); else if (p === "ins:ai" && has("ai_usage")) loadAi(); M.idet = null; loadInsDetail(p.slice(4)); } if (/^fin/.test(p)) { if (!M.fin) loadFinance(); M.navOpen = M.navOpen || {}; M.navOpen.finance = true; } if (/^ins/.test(p)) { M.navOpen = M.navOpen || {}; M.navOpen.insights = true; } if (p === "users") { M.usel = null; loadUsers(); } if (p === "safety") loadSafety(); if (p === "support") loadSupport(); }
   if (p === "projects") M.projects.forEach(function (q) { if (!M.conn[q.id]) connect(q); });
   if (sec) setTimeout(function () { var el = $("h-" + sec); if (el) el.scrollIntoView({ behavior: "smooth" }); }, p === "help" ? 30 : 120);
 }
@@ -1486,6 +1568,7 @@ document.addEventListener("submit", function (e) {
     });
   }
   if (f.id === "f-coupon") createCoupon();
+  if (f.id === "f-key") { keySave(); return; }
   if (f.id === "f-notify") { if (document.activeElement && document.activeElement.id === "nf-uq") return; nfRead(); nfAsk(); }
   if (f.id === "f-ai") saveAi();
   if (f.id === "f-fin") saveFin();
@@ -1518,6 +1601,12 @@ document.addEventListener("click", function (e) {
   var a = t.dataset.a;
   if (a === "copy-id") { e.stopPropagation(); var cid = t.dataset.id; (navigator.clipboard ? navigator.clipboard.writeText(cid) : Promise.reject()).then(function () { toast("User ID copied."); }, function () { prompt("User ID", cid); }); return; }
   if (a === "rep-refund") { if (!confirm("Refund the tickets this check used? The user gets a notification.")) return; api("report-refund", { id: t.dataset.id }).then(function (j) { toast("Refunded " + j.tickets + " ticket" + (j.tickets === 1 ? "" : "s") + "."); repReload(); }).catch(function (e) { toast(e && e.error === "already_refunded" ? "That check was already refunded." : e && e.error === "no_check" ? "No ticket to refund for this check." : "Couldn’t refund."); }); return; }
+  if (a === "keys-check") { loadKeys(true); return; }
+  if (a === "key-add") { M.err = ""; M.kedit = { name: "", rotate_months: 12 }; render(); var kn = $("kf-name"); if (kn) kn.focus(); return; }
+  if (a === "key-cancel") { M.kedit = null; M.err = ""; render(); return; }
+  if (a === "key-edit") { M.err = ""; M.kedit = Object.assign({}, (M.keys || []).filter(function (x) { return x.id === t.dataset.id; })[0] || {}); render(); window.scrollTo(0, ($("f-key") || { offsetTop: 0 }).offsetTop - 20); return; }
+  if (a === "key-del") { var kd = (M.keys || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (!kd || !confirm("Delete “" + kd.name + "” from the schedule? This only removes the details here; the key itself keeps working.")) return; api("key-delete", { id: kd.id }).then(function () { toast("Deleted."); loadKeys(); }).catch(function () { toast("Couldn’t delete."); }); return; }
+  if (a === "key-rotated") { var kr = (M.keys || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (!kr) return; var ex = prompt("Marking “" + kr.name + "” as replaced today.\n\nIf the new key has an expiry date, enter it as YYYY-MM-DD. Leave empty if it never expires.", ""); if (ex === null) return; ex = ex.trim(); if (ex && !/^\d{4}-\d{2}-\d{2}$/.test(ex)) { toast("Use the format YYYY-MM-DD."); return; } api("key-rotated", { id: kr.id, expires_on: ex }).then(function () { toast("Marked as replaced today. Key health re-checked."); loadKeys(); }).catch(function () { toast("Couldn’t update."); }); return; }
   if (a === "u-issues") { M.page = "support"; M.usel = null; M.thr = null; M.sup = { status: "reports" }; render(); loadSupport(); window.scrollTo(0, 0); return; }
   if (a === "u-notify") { M.nf = null; var nn = nf(); nn.aud = "users"; nn.picked = {}; nn.picked[t.dataset.id] = t.dataset.em || t.dataset.id.slice(0, 8); M.nfAsk = false; M.err = ""; M.page = "notify"; M.usel = null; render(); loadBroadcasts(); nfCount(); if (!M.nfUsers) nfLoadUsers(); window.scrollTo(0, 0); return; }
   if (a === "nf-aud") { nfRead(); nf().aud = t.dataset.v; nf().audv = ""; M.nfAsk = false; M.err = ""; render(); nfCount(); if (t.dataset.v === "users" && !M.nfUsers) nfLoadUsers(); return; }
