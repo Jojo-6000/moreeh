@@ -966,11 +966,22 @@ function vUser() {
   return back + '<div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap"><h1 class="h">' + esc(u.email || "User") + "</h1>" + ustatus({ hold: susp ? "suspend" : held ? "hold" : null }) + (plus ? '<span class="tag" style="background:#EEE9FF;color:#5B2EFF">Plus until ' + day(u.plan_until) + "</span>" : "") + "</div>" +
     '<div class="sub">' + esc([u.name, u.currency, u.lang, "joined " + day(u.created_at)].filter(Boolean).join(" · ")) + ' · User ID ' + (u.id ? uidCell(u.id) : "—") + '</div>' +
     '<div class="kpis">' + kcard("Tickets", n(d.tickets) + " ◆", "current balance") + kcard("Checks", n(c.checks), n(c.deep) + " deep") + kcard("Items", n(c.items), n(c.watches) + " on wishlist") + kcard("Sessions", n(c.sessions_30d), "last 30 days") +
-    kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + "</div>" + userEcon(d.econ) + userReports(d) +
+    kcard("Last seen", ls ? ago(ls.at) : ago(u.last_sign_in_at), ls ? [ls.device, ls.os, ls.app_version && "v" + ls.app_version].filter(Boolean).join(" · ") : "no app session yet") + storeCard(d.store) + "</div>" + userEcon(d.econ) + userReports(d) +
     '<div class="g2" style="margin-top:14px;align-items:start"><div style="display:flex;flex-direction:column;gap:14px">' + actions + notes + threads + '</div><div style="display:flex;flex-direction:column;gap:14px">' + ledger + userNotifs(d) + hist + "</div></div>";
 }
 // One user's money and usage: revenue, cost, profit, AI cost per ticket, check types, promotions, time in the app.
 function hm(sec) { sec = Math.round(Number(sec || 0)); if (sec < 60) return sec + "s"; var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? h + "h " + m + "m" : m + "m"; }
+// Where the user's app came from (set in each build) and how they paid.
+var STORES = { google_play: "Google Play", huawei: "Huawei AppGallery", apple: "Apple App Store", direct: "Direct install (test APK)", web: "Web browser", unknown: "Not recorded" };
+var CHANNELS = { google_play: "Google Play", huawei: "Huawei", apple: "Apple", fpx: "FPX", card: "Card", tng: "Touch ’n Go", grab: "GrabPay", unknown: "Other" };
+function storeCard(st) {
+  if (!st) return "";
+  var l = st.latest || {}, cur = l.store || (l.platform === "ios" ? "apple" : l.platform === "web" ? "web" : l.platform ? "unknown" : "");
+  var others = (st.stores || []).filter(function (x) { return x !== cur && x !== "unknown"; });
+  var ch = st.channels || {}, paid = Object.keys(ch).map(function (k) { return (CHANNELS[k] || k) + " ×" + ch[k].n; });
+  var sub = [l.store ? "" : l.platform ? "updates once they use the new app" : "", others.length ? "also " + others.map(function (x) { return STORES[x] || x; }).join(", ") : "", paid.length ? "paid via " + paid.join(", ") : "no purchases"].filter(Boolean).join(" · ");
+  return kcard("App store", '<span style="line-height:1.15;display:inline-block;font-size:' + (cur && (STORES[cur] || "").length > 14 ? "17px" : "22px") + '">' + esc(cur ? STORES[cur] || cur : "—") + "</span>", sub);
+}
 function userEcon(e) {
   if (!e) return "";
   var f = e.fees || {}, rev = Number(e.revenue || 0), store = rev * (Number(f.store_pct || 0) + Number(f.payment_pct || 0)) / 100, tax = rev * Number(f.tax_pct || 0) / 100, ai = Number(e.ai_cost || 0);
