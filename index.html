@@ -1564,7 +1564,7 @@ function saveFin() {
   api("finance-settings", body).then(function (j) { if (M.fin) M.fin.settings = j.settings; M.finForm = null; toast("Finance settings saved."); goPage("fin"); }).catch(function (e) { toast(e && e.error === "not_allowed" ? "Your role can’t change finance settings." : "Couldn’t save the settings."); });
 }
 /* ---------- prices by country (tables markets + market_prices; the app reads these) ---------- */
-var PPROD = [["starter", "10 tickets", 10], ["popular", "30 tickets", 30], ["power", "80 tickets", 80], ["plus", "Plus /mo", 30], ["plusyear", "Plus /yr", 360], ["st5", "+5 GB /mo", 0], ["st25", "+25 GB /mo", 0], ["st100", "+100 GB /mo", 0]];
+var PPROD = [["starter", "10 tickets", 10], ["popular", "30 tickets", 30], ["power", "80 tickets", 80], ["plus", "Plus /mo", 15], ["plusyear", "Plus /yr", 180], ["st5", "+5 GB /mo", 0], ["st25", "+25 GB /mo", 0], ["st100", "+100 GB /mo", 0]];
 function loadPrices() { return api("prices").then(function (j) { M.prices = j; render(); }).catch(function (e) { authFail(e) || toast(e && e.error === "not_allowed" ? "Prices are for owners and admins." : "Couldn’t load prices."); }); }
 function pmap() { var o = {}; ((M.prices || {}).prices || []).forEach(function (r) { (o[r.country] = o[r.country] || {})[r.product] = Number(r.price); }); return o; }
 function lp(v, cur) { if (v == null) return '<span class="ks">—</span>'; var d = cur === "KWD" ? 3 : /^(IDR|JPY|KRW)$/.test(cur) ? 0 : 2; return esc(cur) + " " + Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); }
@@ -1620,7 +1620,7 @@ function savePrice() {
   if (!/^[A-Z]{3}$/.test(body.currency)) return toast("Use a 3-letter currency code, like SGD.");
   if (!(Number(body.fx_to_myr) > 0)) return toast("Enter how many RM one unit of this currency is worth.");
   M.busy = true; render();
-  api("prices-save", body).then(function () { M.busy = false; M.pedit = null; toast("Prices saved for " + body.name + "."); loadPrices(); }).catch(function (e) { M.busy = false; render(); toast(e && e.error === "not_allowed" ? "Your role can’t change prices." : "Couldn’t save (" + ((e && e.error) || "error") + ")."); });
+  api("prices-save", body).then(function () { M.busy = false; M.pedit = null; toast("Prices saved for " + body.name + "."); loadPrices(); }).catch(function (e) { M.busy = false; render(); toast(e && e.error === "plus_below_min" ? "Plus can’t be cheaper than " + e.currency + " " + Number(e.min).toFixed(2) + " (USD 4.99, or MYR 9.99 in Malaysia)." : e && e.error === "not_allowed" ? "Your role can’t change prices." : "Couldn’t save (" + ((e && e.error) || "error") + ")."); });
 }
 function loadFinance() {
   var days = M.finDays || 30;
