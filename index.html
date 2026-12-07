@@ -524,8 +524,10 @@ function csv() {
 
 /* ---------- notifications (admin-written, sent to the app and phones) ---------- */
 var NF_LINKS = [["notifications", "Notifications page"], ["home", "Home"], ["new", "New check"], ["topup", "Top up / Plus"], ["inventory", "Inventory"], ["goals", "Goals"], ["url", "A web page…"]];
+// A connector can list its own app's pages in "me" (links: [[value, label], …]); otherwise J@rd's pages are offered.
+function nfLinks() { var m = me(); return m && m.links && m.links.length ? m.links : NF_LINKS; }
 var NF_AUD = [["all", "Everyone"], ["plus", "Plus members"], ["free", "Free users"], ["country", "One country"], ["user", "One person"], ["users", "＋ Users"]];
-function nf() { if (!M.nf) M.nf = { title: "", body: "", link: "notifications", url: "", aud: "all", audv: "", push: true, image: null, imgBusy: false, picked: {} }; if (!M.nf.picked) M.nf.picked = {}; return M.nf; }
+function nf() { var L = nfLinks(); if (!M.nf) M.nf = { title: "", body: "", link: L[0][0], url: "", aud: "all", audv: "", push: true, image: null, imgBusy: false, picked: {} }; if (!M.nf.picked) M.nf.picked = {}; if (M.nf.link !== "url" && !L.some(function (x) { return x[0] === M.nf.link; })) M.nf.link = L[0][0]; return M.nf; }
 function nfRead() {
   var f = nf(), v = function (id) { var e = $(id); return e ? e.value : null; };
   if (!$("f-notify")) return f;
@@ -565,7 +567,7 @@ function vNotify() {
     '<label class="lab" for="nf-body">MESSAGE</label><textarea class="in" id="nf-body" maxlength="500" rows="4" placeholder="Keep it short. Phones show about two lines." style="height:auto;padding:10px 12px;resize:vertical;font:inherit">' + esc(f.body) + "</textarea>" +
     '<div class="ks" style="text-align:right"><span id="nf-len">' + f.body.length + "</span> / 500</div>" +
     '<span class="lab">PICTURE (optional)</span>' + imgBox + '<input id="nf-file" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">' +
-    '<div class="row2"><div style="flex:1"><label class="lab" for="nf-link">TAPPING IT OPENS</label><select class="in" id="nf-link">' + NF_LINKS.map(function (x) { return '<option value="' + x[0] + '"' + (f.link === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></div></div>" +
+    '<div class="row2"><div style="flex:1"><label class="lab" for="nf-link">TAPPING IT OPENS</label><select class="in" id="nf-link">' + nfLinks().map(function (x) { return '<option value="' + x[0] + '"' + (f.link === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></div></div>" +
     (f.link === "url" ? '<input class="in" id="nf-url" type="url" placeholder="https://aurocene.com/…" style="margin-top:8px" value="' + esc(f.url) + '">' : "") +
     '<span class="lab">SEND TO</span><div class="seg" style="flex-wrap:wrap">' + aud + "</div>" + audIn +
      (f.aud === "users" ? nfPicker() : "") + '<div class="ks" style="margin-top:8px" id="nf-cnt">' + nfCountTxt() + "</div>" +
@@ -1767,7 +1769,7 @@ document.addEventListener("click", function (e) {
   if (a === "nf-cancel") { M.nfAsk = false; render(); return; }
   if (a === "nf-send") { nfSend(); return; }
   if (a === "nf-recall") { if (!confirm("Recall this notification? It disappears from everyone’s Notifications page. Phone alerts already shown stay on their phones.")) return; api("broadcast-recall", { id: t.dataset.id }).then(function () { toast("Recalled."); loadBroadcasts(); }).catch(function () { toast("Couldn’t recall it."); }); return; }
-  if (a === "nf-copy") { var bb = (M.bc || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (bb) { var lk = bb.link || "notifications", isP = NF_LINKS.some(function (x) { return x[0] === lk; }); M.nf = { title: bb.title, body: bb.body || "", link: isP ? lk : "url", url: isP ? "" : lk, aud: (bb.audience || {}).type || "all", audv: (bb.audience || {}).type === "users" ? "" : (bb.audience || {}).value || "", push: bb.push, image: bb.image_url, imgBusy: false, picked: {} };
+  if (a === "nf-copy") { var bb = (M.bc || []).filter(function (x) { return x.id === t.dataset.id; })[0]; if (bb) { var lk = bb.link || "notifications", isP = nfLinks().some(function (x) { return x[0] === lk; }); M.nf = { title: bb.title, body: bb.body || "", link: isP ? lk : "url", url: isP ? "" : lk, aud: (bb.audience || {}).type || "all", audv: (bb.audience || {}).type === "users" ? "" : (bb.audience || {}).value || "", push: bb.push, image: bb.image_url, imgBusy: false, picked: {} };
       if (M.nf.aud === "users") { String(bb.audience.value || "").split(",").filter(Boolean).forEach(function (id) { var u = (M.nfUsers || []).filter(function (x) { return x.id === id; })[0]; M.nf.picked[id] = u ? u.email : "User " + id.slice(0, 8); }); if (!M.nfUsers) nfLoadUsers(); } M.nfAsk = false; render(); nfCount(); window.scrollTo(0, 0); } return; }
   if (a === "price-new") { M.pedit = { isNew: true, country: "", name: "", currency: "", fx_to_myr: "", enabled: false, prices: {}, sort: 100 }; render(); return; }
   if (a === "price-edit") { var mm = ((M.prices || {}).markets || []).filter(function (x) { return x.country === t.dataset.c; })[0]; if (mm) { M.pedit = Object.assign({}, mm, { prices: pmap()[mm.country] || {} }); render(); setTimeout(function () { var el = $("f-price"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60); } return; }
