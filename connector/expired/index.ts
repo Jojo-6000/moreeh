@@ -187,6 +187,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
         return json({ ok: true, message: "Password reset email sent." });
       }
       if (!write) return json({ error: "not_allowed" }, 403);
+      if (op === "suspend" && (target.email === admin.email || (await rest(`admins?select=user_id&user_id=eq.${id}`) as any[]).length)) return json({ error: "not_allowed" }, 403);
       if (op === "suspend" || op === "unsuspend") {
         await authAdmin(`users/${id}`, { method: "PUT", body: JSON.stringify({ ban_duration: op === "suspend" ? "876000h" : "none" }) });
         await audit(admin.email, `user.${op}`, { email: target.email, reason }, id);
@@ -236,7 +237,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
           tags: [x.decision === "block" ? { tag: "Blocked", tone: "bad" } : { tag: "Retake", tone: "warn" }, x.reviewed_at ? { tag: "Reviewed", tone: "good" } : null, x.blocks >= 3 ? { tag: `${x.blocks} blocks in total`, tone: "bad" } : null, x.banned_until && Date.parse(x.banned_until) > Date.now() ? { tag: "Suspended", tone: "bad" } : null].filter(Boolean),
           text: x.note ? `Note: ${x.note}` : "",
           actions: x.reviewed_at ? [] : [
-            { op: "clear", label: "Mark reviewed", confirm: "" },
+            ...(write ? [{ op: "clear", label: "Mark reviewed", confirm: "" }] : []),
             ...(write && x.user_id ? [{ op: "suspend", label: "Suspend user", tone: "bad", confirm: "Suspend this user? They won’t be able to sign in.", reason: true }] : [])
           ]
         }))
@@ -247,6 +248,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
       const ev = ((await rest(`safety_events?select=id,user_id,decision&id=eq.${id}`)) as any[])[0];
       if (!ev) return json({ error: "not_found" }, 404);
       const now = new Date().toISOString();
+      if (!write) return json({ error: "not_allowed" }, 403);
       if (op === "clear") {
         await rest(`safety_events?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ reviewed_at: now, note: reason || "Reviewed" }) }, "return=minimal");
         await audit(admin.email, "safety.clear", { event: id }, ev.user_id || undefined);
@@ -308,7 +310,7 @@ function keysDue(keys: any[]) {
     const c: [number, string][] = [];
     if (k.expires_on) c.push([Date.parse(k.expires_on), "expires"]);
     const base = k.last_rotated || k.created_on;
-    if (k.rotate_months && base) { const d = new Date(base); d.setUTCMonth(d.getUTCMonth() + Number(k.rotate_months)); c.push([d.getTime(), "replacement due"]); }
+    if (k.rotate_months && base) { const d = new Date(base), dom = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + Number(k.rotate_months)); if (d.getUTCDate() !== dom) d.setUTCDate(0); c.push([d.getTime(), "replacement due"]); }
     const f = c.sort((x, y) => x[0] - y[0])[0];
     if (f && f[0] <= soon) out.push({ id: k.id, name: k.name, app: k.app, due: new Date(f[0]).toISOString().slice(0, 10), why: f[1], overdue: f[0] < today });
   }
