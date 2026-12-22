@@ -391,13 +391,14 @@ function vHelp() {
     "<tr><td><code>overview</code></td><td><code>{ kpis: [{ label, value, sub, detail?, tone? }], chart?: { title, note, points: [{ day, value }] }, alerts?: [{ tone, text, sub }] }</code></td></tr>" +
     "<tr><td><code>detail</code></td><td>Called with <code>{ kind }</code> from a box’s <code>detail</code>. Returns <code>{ title, columns: [\"Email\", \"Joined:date\", \"Tickets:num\", \"Plan:tag\"], rows: [[…]] }</code></td></tr>" +
     "<tr><td><code>audit</code></td><td><code>{ audit: [{ created_at, admin_id, action, detail }] }</code></td></tr>" +
-    "<tr><td><code>coupons</code>, <code>coupon-create</code>, <code>coupon-toggle</code></td><td>Optional; add <code>\"coupons\"</code> to <code>features</code>. See Cuidella’s server for the shapes. <code>me</code> can add <code>coupons: { prefix, max_tickets }</code>.</td></tr></table>" +
+    "<tr><td><code>coupons</code>, <code>coupon-create</code>, <code>coupon-toggle</code></td><td>Optional; add <code>\"coupons\"</code> to <code>features</code>. See Cuidella’s server for the shapes. <code>me</code> can add <code>coupons: { prefix, max_tickets, kinds, gives, new_days }</code>.</td></tr></table>" +
     "<p>Errors: <code>401 unauthorized</code>, <code>403 not_admin</code>, <code>400 bad_action</code>.</p></div>";
 }
 
 /* ---------- coupons ---------- */
-// Each app can say how its batch codes start and the most tickets one code may give.
-function couponRules() { var c = (me() || {}).coupons || {}; return { prefix: c.prefix || "JARD", max: Number(c.max_tickets) || 10000 }; }
+// Each app can say what its coupons support: how batch codes start, the most tickets one code may give,
+// kinds (["shared"]), gives (["tickets"]) and new_days (a fixed length for "new accounts only").
+function couponRules() { var c = (me() || {}).coupons || {}; return { prefix: c.prefix || "JARD", max: Number(c.max_tickets) || 10000, batch: !c.kinds || c.kinds.indexOf("batch") >= 0, gives: function (g) { return !c.gives || c.gives.indexOf(g) >= 0; }, newDays: Number(c.new_days) || 0 }; }
 function reward(c) {
   var p = [];
   if (c.tickets) p.push("+" + c.tickets + " ◆");
@@ -432,7 +433,7 @@ function vCoupons() {
     (canManage() ? vNewCoupon() : "") + "</div>";
 }
 function vNewCoupon() {
-  var f = M.form, shared = f.kind === "shared";
+  var f = M.form, shared = f.kind === "shared", cr = couponRules();
   if (M.created) {
     var c = M.created;
     return '<div class="card" style="width:350px;max-width:100%;padding:20px"><b style="font-size:16px">Coupon created</b><p class="sub">' + (c.codes.length > 1 ? n(c.codes.length) + " codes. <b>Download them now:</b> " + esc(proj().name) + " only stores them scrambled, so they can’t be shown again." : "Share this code:") + "</p>" +
@@ -441,18 +442,19 @@ function vNewCoupon() {
   }
   function chk(id, on, label, inputs) { return '<label class="chk"><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + ">" + label + inputs + "</label>"; }
   return '<form class="card" id="f-coupon" style="width:350px;max-width:100%;padding:20px"><b style="font-size:16px">New coupon</b>' +
-    '<span class="lab">TYPE</span><div class="seg"><button type="button" class="b' + (shared ? " on" : "") + '" data-a="kind" data-k="shared">One shared code</button><button type="button" class="b' + (!shared ? " on" : "") + '" data-a="kind" data-k="batch">Batch of unique codes</button></div>' +
+    (!cr.batch ? "" : '<span class="lab">TYPE</span><div class="seg"><button type="button" class="b' + (shared ? " on" : "") + '" data-a="kind" data-k="shared">One shared code</button><button type="button" class="b' + (!shared ? " on" : "") + '" data-a="kind" data-k="batch">Batch of unique codes</button></div>') +
     (shared ? '<label class="lab" for="c-code">CODE</label><input class="in" id="c-code" placeholder="e.g. LAUNCH50" maxlength="20" style="text-transform:uppercase;font-weight:700" value="' + esc(f.code || "") + '">'
       : '<label class="lab" for="c-count">HOW MANY CODES</label><input class="in" id="c-count" type="number" min="1" max="5000" value="' + f.count + '">') +
-    '<span class="lab">GIVES (pick one or more)</span><div style="display:flex;flex-direction:column;gap:6px">' +
+    '<span class="lab">GIVES' + (cr.gives("plus") || cr.gives("storage") ? " (pick one or more)" : "") + '</span><div style="display:flex;flex-direction:column;gap:6px">' +
     chk("g-t", f.gTickets, "Tickets", '<input type="number" id="c-tickets" min="1" max="' + couponRules().max + '" value="' + f.tickets + '" aria-label="Tickets">') +
-    chk("g-p", f.gPlus, "Cuidella Plus (days)", '<input type="number" id="c-plus" min="1" max="3650" value="' + f.plus_days + '" aria-label="Plus days">') +
-    chk("g-s", f.gStorage, "Storage GB / days", '<input type="number" id="c-sgb" min="1" max="1000" value="' + f.storage_gb + '" style="width:60px;margin-left:auto" aria-label="GB"><input type="number" id="c-sdays" min="1" max="3650" value="' + f.storage_days + '" style="width:60px;margin-left:6px" aria-label="Days">') + "</div>" +
+    (!cr.gives("plus") ? "" : chk("g-p", f.gPlus, "Cuidella Plus (days)", '<input type="number" id="c-plus" min="1" max="3650" value="' + f.plus_days + '" aria-label="Plus days">')) +
+    (!cr.gives("storage") ? "" : chk("g-s", f.gStorage, "Storage GB / days", '<input type="number" id="c-sgb" min="1" max="1000" value="' + f.storage_gb + '" style="width:60px;margin-left:auto" aria-label="GB"><input type="number" id="c-sdays" min="1" max="3650" value="' + f.storage_days + '" style="width:60px;margin-left:6px" aria-label="Days">')) + "</div>" +
     '<div class="row2"><div><label class="lab" for="c-ends">ENDS (optional)</label><input class="in" id="c-ends" type="date" value="' + esc(f.ends || "") + '"></div>' +
     (shared ? '<div><label class="lab" for="c-max">TOTAL USES (optional)</label><input class="in" id="c-max" type="number" min="1" placeholder="no limit" value="' + esc(f.max_uses || "") + '"></div>' : "<div></div>") + "</div>" +
-    '<div class="row2"><div><label class="lab" for="c-new">NEW ACCOUNTS ONLY (days)</label><input class="in" id="c-new" type="number" min="1" placeholder="anyone" value="' + esc(f.new_users_days || "") + '"></div>' +
+    '<div class="row2"><div>' + (cr.newDays ? '<label class="lab" for="c-new">WHO CAN USE IT</label><select class="in" id="c-new"><option value="">Anyone</option><option value="' + cr.newDays + '"' + (f.new_users_days ? " selected" : "") + ">New accounts (first " + cr.newDays + " days)</option></select>"
+      : '<label class="lab" for="c-new">NEW ACCOUNTS ONLY (days)</label><input class="in" id="c-new" type="number" min="1" placeholder="anyone" value="' + esc(f.new_users_days || "") + '">') + "</div>" +
     '<div><label class="lab" for="c-camp">CAMPAIGN TAG</label><input class="in" id="c-camp" maxlength="80" placeholder="e.g. Launch week" value="' + esc(f.campaign || "") + '"></div></div>' +
-    '<p class="ks" style="margin:12px 0 0">Each account can use a coupon once. Batch codes look like ' + esc(couponRules().prefix) + '-7KQM-X4PT (8 random characters, no 0/O or 1/I). One code can give up to ' + n(couponRules().max) + ' tickets.</p>' +
+    '<p class="ks" style="margin:12px 0 0">Each account can use a coupon once. ' + (cr.batch ? "Batch codes look like " + esc(cr.prefix) + "-7KQM-X4PT (8 random characters, no 0/O or 1/I). " : "") + "One code can give up to " + n(cr.max) + " tickets.</p>" +
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
     '<button class="b p" style="width:100%;margin-top:14px;height:42px"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Creating…" : shared ? "Create code" : "Create codes") + "</button></form>";
 }

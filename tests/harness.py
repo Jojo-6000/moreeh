@@ -53,7 +53,7 @@ def resp(action, body, host):
 class App:
     def __init__(s,pw,w=1280,h=900,session=True,delay=None,fail=None,hang=None,storage=None,payload='',reduced=False):
         global P; P=payload
-        s.calls=[];s.role=None;s.step=None;s.factors=[];s.delay=delay or {};s.fail=fail or {};s.hang=hang or set();s.errs=[]
+        s.calls=[];s.role=None;s.coupons=None;s.step=None;s.factors=[];s.delay=delay or {};s.fail=fail or {};s.hang=hang or set();s.errs=[]
         s.b=pw.chromium.launch(executable_path=os.environ.get('CHROME') or None,args=['--no-sandbox'])
         s.c=s.b.new_context(viewport={'width':w,'height':h},timezone_id='Asia/Kuala_Lumpur',accept_downloads=True)
         s.p=s.c.new_page(); s.dialogs=[]; s.p.on('dialog',lambda d:(s.dialogs.append(d.message),d.accept())); s.p.on('pageerror',lambda e:s.errs.append(str(e)))
@@ -81,6 +81,7 @@ class App:
             d=s.delay.get((a,'B' if 'bbbb' in u else 'home'),s.delay.get(a,0))
             j=resp(a,b,u)
             if a=='me' and s.role: j['role']=s.role
+            if a=='me' and s.coupons and 'gggg' in u: j['coupons']=s.coupons
             if d:
                 import threading
                 s.pend=getattr(s,'pend',[]);s.pend.append((time.time()+d,r,j,cors));return
