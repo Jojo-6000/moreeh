@@ -71,8 +71,6 @@ function passFor(p) {
   c = PASSES[p.id] = { until: Date.now() + 60000 };
   c.get = session().then(function (t) {
     return post(HOME.api_url, t, JSON.stringify({ action: "pass", project_id: p.id })).then(function (j) { c.until = Date.now() + 8 * 60000; return j.pass; }, function (e) {
-      // Until Cuidella's server is updated it doesn't know about passes. Remove this line once it is.
-      if (e && e.error === "bad_action") return t;
       throw Object.assign({ home: true }, e && e.error ? e : { error: "unreachable" });
     });
   });

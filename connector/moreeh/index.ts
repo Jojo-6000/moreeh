@@ -32,11 +32,11 @@ Deno.serve(async (req) => {
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
   // Who is asking? Moreeh sends a pass made for this app only; the home project (Cuidella) says whose it is.
-  // A full sign-in is still accepted so Moreeh keeps working while it is being updated. It gets the same checks,
-  // 2-step included, because the home project does them. Remove that branch once the new Moreeh is live.
-  const token = auth.slice(7), isPass = token.startsWith("mp1.");
-  const h = await fetch(HUB_MOREEH, { method: "POST", headers: { "Content-Type": "application/json", ...(isPass ? {} : { Authorization: auth }) },
-    body: JSON.stringify(isPass ? { action: "check-pass", pass: token, app: new URL(URL_).origin } : { action: "me" }) }).catch(() => null);
+  // Anything else, a full sign-in included, is refused here and never passed on.
+  const pass = auth.slice(7);
+  if (!pass.startsWith("mp1.")) return json({ error: "unauthorized" }, 401);
+  const h = await fetch(HUB_MOREEH, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "check-pass", pass, app: new URL(URL_).origin }) }).catch(() => null);
   if (!h) return json({ error: "home_unreachable" }, 502);
   if (!h.ok) { await h.body?.cancel(); return h.status === 403 ? json({ error: "not_admin" }, 403) : h.status >= 500 ? json({ error: "home_unreachable" }, 502) : json({ error: "unauthorized" }, 401); }
   const hm = await h.json();
