@@ -40,7 +40,8 @@ function failed(msg, retry, page) {
   };
 }
 
-// One sign-in for everything: every project's connector is called with your Cuidella (home) sign-in.
+// One sign-in for everything. Your real sign-in only ever goes to Cuidella (home). A connected app gets a pass that
+// works for that app alone and runs out after 10 minutes.
 // - Every call has a time limit.
 // - Replies that belong to a project you have since left are dropped, so one app's numbers never show under another's name.
 // - For lists, only the newest request counts. A change that is still being sent can't be sent twice.
@@ -54,31 +55,59 @@ function timedFetch(url, opt, ms) {
     return r.text().then(function (txt) { clearTimeout(t); return new Response([101, 204, 205, 304].indexOf(r.status) >= 0 ? null : txt, { status: r.status, headers: r.headers }); });
   }).catch(function (e) { clearTimeout(t); if (late) throw { error: "timeout" }; throw e; });
 }
+var PASSES = {};
+function session() {
+  return client(HOME).auth.getSession().then(function (r) {
+    var s = r.data && r.data.session; if (!s) throw { error: r.error && r.error.status !== 400 && r.error.status !== 403 ? "unreachable" : "signed_out" };
+    return s.access_token;
+  });
+}
+function post(url, token, body, ms) {
+  return timedFetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: body }, ms)
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw Object.assign({ status: r.status }, j); return j; }); });
+}
+function passFor(p) {
+  var c = PASSES[p.id]; if (c && c.until > Date.now()) return c.get;
+  c = PASSES[p.id] = { until: Date.now() + 60000 };
+  c.get = session().then(function (t) {
+    return post(HOME.api_url, t, JSON.stringify({ action: "pass", project_id: p.id })).then(function (j) { c.until = Date.now() + 8 * 60000; return j.pass; }, function (e) {
+      // Until Cuidella's server is updated it doesn't know about passes. Remove this line once it is.
+      if (e && e.error === "bad_action") return t;
+      throw Object.assign({ home: true }, e && e.error ? e : { error: "unreachable" });
+    });
+  });
+  c.get.catch(function () { if (PASSES[p.id] === c) delete PASSES[p.id]; });
+  return c.get;
+}
+// An app can refuse a pass that has just run out. It refuses before doing anything, so asking once more is safe.
+function send(p, body, ms, again) {
+  if (p.home) return session().then(function (t) { return post(p.api_url, t, body, ms); });
+  return passFor(p).then(function (t) {
+    return post(p.api_url, t, body, ms).catch(function (e) { if (e && e.status === 401 && !again) { delete PASSES[p.id]; return send(p, body, ms, true); } throw e; });
+  });
+}
 function api(action, extra, only) {
   var p = only || proj(), ep = EPOCH, read = READS.indexOf(action) >= 0, body = JSON.stringify(Object.assign({ action: action }, extra || {}));
   var key = p.id + "|" + body, seq = 0, slot = p.id + "|" + action;
   if (!read) { if (SENDING[key]) return NEVER; SENDING[key] = true; }
   if (LATEST.indexOf(action) >= 0) seq = SEQ[slot] = (SEQ[slot] || 0) + 1;
   function stale() { return (!only && ep !== EPOCH) || (seq && SEQ[slot] !== seq); }
-  return client(HOME).auth.getSession().then(function (r) {
-    var s = r.data && r.data.session; if (!s) throw { error: r.error && r.error.status !== 400 && r.error.status !== 403 ? "unreachable" : "signed_out" };
-    return timedFetch(p.api_url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + s.access_token }, body: body }, LIMITS[action]);
-  }).then(function (r) {
-    return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw Object.assign({ status: r.status }, j); return j; });
-  }).then(function (j) { delete SENDING[key]; return stale() ? NEVER : j; },
+  return send(p, body, LIMITS[action]).then(function (j) { delete SENDING[key]; return stale() ? NEVER : j; },
     function (e) { delete SENDING[key]; if (stale()) return NEVER; throw e && e.error ? e : e && e.status ? Object.assign({ error: "server_error" }, e) : { error: "unreachable" }; });
 }
 var CONN_TXT = {
   signed_out: "Not signed in", not_admin: "This account isn’t an admin in this project", unauthorized: "Signed out — sign in again",
   timeout: "The connector took too long to answer. Try again.", server_error: "The connector had a problem. Try again.",
   unreachable: "Can’t reach the connector (check the Moreeh API URL and that the function is deployed)", bad_action: "Connector is out of date",
-  needs_sso: "This project’s connector doesn’t accept your Cuidella sign-in yet. Install or update its connector (see How to connect an app)."
+  needs_sso: "This app’s connector didn’t accept your pass. Install or update its connector (see How to connect an app).",
+  home_unreachable: "The app couldn’t reach Cuidella to check who you are. Try again.", bad_api: "This app’s address isn’t on supabase.co, so Moreeh won’t contact it. The owner can fix it in Projects."
 };
 function connect(p) {
   M.conn[p.id] = { state: "checking" }; render();
   return api("me", {}, p).then(function (j) { M.conn[p.id] = { state: "ok", me: j }; render(); return true; })
     .catch(function (e) {
       var code = e && e.error ? e.error : "unreachable";
+      if ((p.home || e.home) && authFail(e, true)) return false;
       if (e && e.status === 404) code = "unreachable";
       if (!p.home && (code === "unauthorized" || code === "signed_out")) code = client(HOME) && M.conn.home && M.conn.home.state === "ok" ? "needs_sso" : code;
       M.conn[p.id] = { state: p.home && (code === "signed_out" || code === "unauthorized") ? "signin" : "error", code: code }; render(); return false;
@@ -114,6 +143,51 @@ function vLogin(p) {
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
     '<button class="b p" type="submit" style="width:100%;margin-top:16px;height:42px"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Signing in…" : "Sign in") + "</button>" +
     (other ? '<button type="button" class="b" data-a="cancel-login" style="width:100%;margin-top:8px">Back to Cuidella</button>' : "") + "</form></div>";
+}
+
+/* ---------- 2-step sign-in (a code from an authenticator app) ---------- */
+// Cuidella's server insists on the code; these pages only collect it.
+function startStep(code) {
+  var a = client(HOME).auth, had = M.conn.home && M.conn.home.state === "step";
+  if (had) return;
+  M.conn.home = { state: "step" }; M.detail = null; M.menu = false; M.busy = false; M.err = "";
+  var st = M.step = { setup: code === "setup_needed", loading: true }; render();
+  a.mfa.listFactors().then(function (r) {
+    if (r.error) throw r.error;
+    if (!st.setup) { st.factor = (r.data.totp || [])[0]; if (!st.factor) throw 0; st.factor = st.factor.id; return; }
+    // Clear out setups that were started but never finished, then start a fresh one.
+    var old = (r.data.all || []).filter(function (f) { return f.status !== "verified"; });
+    return Promise.all(old.map(function (f) { return a.mfa.unenroll({ factorId: f.id }); })).then(function () {
+      return a.mfa.enroll({ factorType: "totp", friendlyName: "Moreeh", issuer: "Moreeh" });
+    }).then(function (e) { if (e.error) throw e.error; st.factor = e.data.id; st.qr = e.data.totp.qr_code; st.secret = e.data.totp.secret; });
+  }).then(function () { if (M.step !== st) return; st.loading = false; M.focus = "st-code"; render(); })
+    .catch(function () { if (M.step !== st) return; st.loading = false; st.failed = true; render(); });
+}
+function vStep() {
+  var st = M.step || {}, qr = /^data:image\/svg\+xml/.test(st.qr || "") ? '<img src="' + esc(st.qr) + '" alt="QR code for your authenticator app" style="display:block;width:180px;height:180px;margin:14px auto;background:#fff">' : "";
+  return '<div class="login"><form class="card" id="f-step"><div class="brand" style="padding:0"><span>M</span><b style="font-size:18px">Moreeh</b></div>' +
+    '<h1 style="font-size:16px;margin:16px 0 4px">' + (st.setup ? "Set up 2-step sign-in" : "Enter your code") + "</h1>" +
+    (st.loading ? '<p class="sub">One moment…</p>' : st.failed ? '<div class="err" role="alert">Couldn’t ' + (st.setup ? "start the setup" : "get ready for your code") + '. Check your internet connection and try again.</div><button type="button" class="b p" data-a="step-again" style="width:100%;margin-top:16px;height:42px">Try again</button>' :
+      '<p class="sub" style="margin:0">' + (st.setup ? "Moreeh now needs a code from your phone as well as your password. Scan this with an authenticator app, such as Google Authenticator or 1Password." : "Open your authenticator app and type the 6-digit code for Moreeh.") + "</p>" +
+      (st.setup ? qr + '<details><summary class="ks" style="cursor:pointer">Can’t scan it?</summary><p class="ks">Type this key into the app instead:</p><code style="overflow-wrap:anywhere;font-size:12.5px">' + esc(st.secret) + "</code></details>" : "") +
+      '<label class="lab" for="st-code">6-DIGIT CODE</label><input class="in" id="st-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required style="font-size:20px;letter-spacing:.2em;height:46px">' +
+      (M.err ? '<div class="err" role="alert">' + esc(M.err) + "</div>" : "") +
+      '<button class="b p" type="submit" style="width:100%;margin-top:16px;height:42px"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Checking…" : st.setup ? "Turn on 2-step sign-in" : "Continue") + "</button>" +
+      (st.setup ? '<p class="ks" style="margin:10px 0 0">This signs you out of the Cuidella app once. Sign in there again as usual; it won’t ask for a code.</p>' : '<p class="ks" style="margin:10px 0 0">Lost your phone? The owner can remove the old code in Supabase, then you set up a new one.</p>')) +
+    '<button type="button" class="b" data-a="logout" style="width:100%;margin-top:8px;height:42px">Sign out</button></form></div>';
+}
+function sendStep() {
+  var st = M.step, code = (($("st-code") || {}).value || "").replace(/\D/g, ""); if (!st || M.busy) return;
+  if (code.length !== 6) { M.err = "Type all 6 digits."; render(); return; }
+  M.busy = true; M.err = ""; render();
+  client(HOME).auth.mfa.challengeAndVerify({ factorId: st.factor, code: code }).then(function (r) {
+    if (r.error) throw r.error;
+    M.busy = false; M.step = null; M.wipe = true; PASSES = {}; startHome();
+  }).catch(function (e) {
+    M.busy = false; M.wipe = true; M.focus = "st-code";
+    M.err = e && e.status === 429 ? "Too many tries. Wait a few minutes, then try again." : e && (e.status === 422 || e.status === 400 || e.status === 403) ? "That code didn’t work. Use the newest one, and check that your phone’s clock is right." : "Can’t reach the sign-in server. Check your internet connection and try again.";
+    render();
+  });
 }
 
 /* ---------- shell ---------- */
@@ -309,10 +383,10 @@ function vHelp() {
     "<tr><td>A box shows 0 or a list is empty</td><td>That app has no data for it yet, or setup.sql wasn’t run.</td></tr></table>" +
 
     sec("safe", "Security rules") +
-    "<ul><li>Never put a <b>secret</b> or <b>service_role</b> key into Moreeh or any web page. Moreeh only needs publishable keys.</li><li>Only people on the <b>admins</b> list get in; everyone else is turned away by the server.</li><li>Opening or testing an app sends your sign-in to that app’s connector. Only connect apps you run yourself.</li><li>Every change made from Moreeh is written to that app’s <b>Audit log</b>.</li><li>Sign out on shared computers (bottom left).</li><li>2-step sign-in for Moreeh is planned.</li></ul>" +
+    "<ul><li>Never put a <b>secret</b> or <b>service_role</b> key into Moreeh or any web page. Moreeh only needs publishable keys.</li><li>Only people on the <b>admins</b> list get in; everyone else is turned away by the server.</li><li>Your sign-in only goes to Cuidella. A connected app gets a pass that works for that app alone, for 10 minutes.</li><li>Every change made from Moreeh is written to that app’s <b>Audit log</b>.</li><li>Sign out on shared computers (bottom left).</li><li>Every admin needs a 6-digit code from an authenticator app as well as a password. If someone loses their phone, the owner removes the old code in Cuidella’s SQL Editor: <code>delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'staff@example.com');</code></li></ul>" +
 
     sec("dev", "For developers: the connector contract") +
-    "<p>Moreeh sends <code>POST</code> to the Moreeh API URL with <code>Authorization: Bearer &lt;user token&gt;</code> and a JSON body <code>{ \"action\": … }</code>. The connector must reply with JSON:</p>" +
+    "<p>Moreeh sends <code>POST</code> to the Moreeh API URL with <code>Authorization: Bearer &lt;pass&gt;</code>. The connector asks Cuidella’s <code>check-pass</code> whose it is, giving its own project address. Each request also has a JSON body <code>{ \"action\": … }</code>. The connector must reply with JSON:</p>" +
     '<table class="tb"><tr><th>action</th><th>Returns</th></tr>' +
     "<tr><td><code>me</code></td><td><code>{ role, email, app, features: [\"overview\", \"audit\", …] }</code>. Moreeh shows only the pages in <code>features</code>.</td></tr>" +
     "<tr><td><code>overview</code></td><td><code>{ kpis: [{ label, value, sub, detail?, tone? }], chart?: { title, note, points: [{ day, value }] }, alerts?: [{ tone, text, sub }] }</code></td></tr>" +
@@ -1530,6 +1604,7 @@ function draw() {
   if (M.login && M.login !== "home") M.login = null;
   if (M.login) { r.innerHTML = vLogin(HOME); return; }
   if (home && home.state === "error") { r.innerHTML = vDown(home.code); return; }
+  if (home && home.state === "step") { r.innerHTML = vStep(); return; }
   if (!home || home.state !== "ok") { r.innerHTML = home && home.state === "checking" ? bootScreen() : vLogin(HOME); return; }
   var c = M.conn[p.id], body;
   if (M.page === "projects") body = vProjects();
@@ -1558,7 +1633,7 @@ function vDown(code) {
 /* The page is redrawn as a whole. These two keep what you were typing, where the cursor was, and how far
    lists were scrolled. Text is only put back when the field still belongs to the same page, person or form. */
 var CTX = "";
-function ctx() { return [M.cur, M.page, M.usel, M.gu && M.gu.id, M.thr && M.thr.id, M.kedit && (M.kedit.id || "new"), M.pform && (M.pform.id || "new"), M.pedit && (M.pedit.country || "new"), M.detail && M.detail.title, !!M.created].join("|"); }
+function ctx() { return [M.conn.home && M.conn.home.state === "step" ? "step" : "", M.cur, M.page, M.usel, M.gu && M.gu.id, M.thr && M.thr.id, M.kedit && (M.kedit.id || "new"), M.pform && (M.pform.id || "new"), M.pedit && (M.pedit.country || "new"), M.detail && M.detail.title, !!M.created].join("|"); }
 function near(el) { var o = el.closest("form,[data-id]"); return o && o !== el ? (o.id || "") + (o.dataset.id || "") : ""; }
 function mark(el) { var d = el.dataset; return [el.tagName, el.id, el.name || "", d.a || "", d.p || "", d.v || "", d.id || "", d.op || "", d.k || "", d.i || "", d.s || "", d.sec || "", d.c || "", near(el)].join("~"); }
 function oldVal(el) { return el.type === "checkbox" ? el.defaultChecked : el.tagName === "SELECT" ? Array.prototype.map.call(el.options, function (o) { return o.defaultSelected ? o.value : ""; }).join("|") : el.defaultValue; }
@@ -1592,7 +1667,11 @@ function byMark(m) { return Array.prototype.filter.call(document.querySelectorAl
 function loadOverview() { if (has("support")) api("support", { status: "open" }).then(function (j) { M.supUnread = (j.counts || {}).unread || 0; render(); }).catch(function () {}); return api("overview").then(function (j) { M.ov = j; render(); }).catch(failed("Couldn’t load the overview.", loadOverview, "overview")); }
 function loadCoupons() { return api("coupons").then(function (j) { M.coupons = j.coupons; render(); }).catch(failed("Couldn’t load coupons.", loadCoupons, "coupons")); }
 function loadAudit() { return api("audit").then(function (j) { M.audit = j.audit; render(); }).catch(failed("Couldn’t load the audit log.", loadAudit, "audit")); }
-function authFail(e) { if (e && (e.error === "unauthorized" || e.error === "signed_out")) { if (M.cur === "home") M.conn.home = { state: "signin" }; else M.conn[M.cur] = { state: "error", code: "needs_sso" }; render(); return true; } return false; }
+function authFail(e, homeOnly) {
+  if (e && (e.error === "code_needed" || e.error === "setup_needed")) { startStep(e.error); return true; }
+  if (e && e.home && (e.error === "unauthorized" || e.error === "signed_out")) { M.conn.home = null; M.err = "Your sign-in ended. Sign in again."; render(); return true; }
+  if (homeOnly) return false;
+  if (e && (e.error === "unauthorized" || e.error === "signed_out")) { if (M.cur === "home") { M.conn.home = { state: "signin" }; M.err = "Your sign-in ended. Sign in again."; } else M.conn[M.cur] = { state: "error", code: "needs_sso" }; render(); return true; } return false; }
 function goPage(p, sec, item) {
   M.fail = null; M.menu = false; M.hold = false;
   if (item && has(p)) {
@@ -1617,7 +1696,7 @@ function startHome() {
   connect(HOME).then(function (ok) {
     M.busy = false;
     if (!ok) {
-      var c = M.conn.home;
+      var c = M.conn.home; if (!c || c.state === "step") return;
       if (c.code === "not_admin") { M.err = "This account isn’t a Moreeh admin."; client(HOME).auth.signOut({ scope: "local" }); }
       else if (c.code !== "signed_out" && c.code !== "unauthorized") { render(); return; }   // the "can't reach" page, with Try again
       else M.err = "Your sign-in ended. Sign in again.";
@@ -1666,6 +1745,7 @@ document.addEventListener("submit", function (e) {
       connect(p).then(function (ok) { if (ok) { rememberUid(p); goPage(M.page === "projects" ? "projects" : "overview"); } else if (M.conn[p.id].code === "not_admin") { client(p).auth.signOut({ scope: "local" }); toast("That account isn’t an admin in " + p.name + "."); } });
     });
   }
+  if (f.id === "f-step") { sendStep(); return; }
   if (f.id === "f-coupon") createCoupon();
   if (f.id === "f-key") { keySave(); return; }
   if (f.id === "f-gq") { M.gq = M.gq || {}; M.gq.q = ($("gq") || {}).value || ""; M.gu = null; loadGen("users", true); return; }
@@ -1709,6 +1789,7 @@ document.addEventListener("click", function (e) {
   if (a === "retry") { var rf = M.fail && M.fail.retry; M.fail = null; render(); if (rf) rf(); return; }
   if (a === "reload-proj") { loadProjects(); return; }
   if (a === "start-again") { startHome(); return; }
+  if (a === "step-again") { var again = M.step && M.step.setup ? "setup_needed" : "code_needed"; M.conn.home = null; startStep(again); return; }
   if (a === "copy-id") { e.stopPropagation(); var cid = t.dataset.id; (navigator.clipboard ? navigator.clipboard.writeText(cid) : Promise.reject()).then(function () { toast("User ID copied."); }, function () { prompt("User ID", cid); }); return; }
   if (a === "rep-refund") { if (!confirm("Refund the tickets this check used? The user gets a notification.")) return; api("report-refund", { id: t.dataset.id }).then(function (j) { toast("Refunded " + j.tickets + " ticket" + (j.tickets === 1 ? "" : "s") + "."); repReload(); }).catch(function (e) { toast(e && e.error === "already_refunded" ? "That check was already refunded." : e && e.error === "no_check" ? "No ticket to refund for this check." : "Couldn’t refund."); }); return; }
   if (a === "g-days") { M.gq = M.gq || {}; M.gq.days = Number(t.dataset.v); loadGen(M.page); return; }

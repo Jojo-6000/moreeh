@@ -3,9 +3,9 @@
 // then add the project in Moreeh → Projects. Needs connector/setup.sql to have been run first.
 // No secrets to set: Supabase gives every function its own URL and keys.
 //
-// Single sign-in: Moreeh calls this connector with your Cuidella (home project) sign-in, so there's no
-// separate login per app. The connector asks Cuidella's Moreeh connector who you are and uses the role
-// you have there (owner, admin or support). An admin listed in this app's own admins table also works.
+// Single sign-in: there's no separate login per app. Moreeh sends a pass that works for this app only and for
+// 10 minutes. The connector asks Cuidella (Moreeh's home project) whose pass it is and uses the role
+// that person has there (owner, admin or support).
 
 const APP_NAME = "My app";               // shown in Moreeh's project switcher
 const HUB_MOREEH = "https://joiqrksolnlkhkedsqly.supabase.co/functions/v1/moreeh";   // Cuidella: Moreeh's home project
@@ -14,7 +14,6 @@ function firstKey(jsonName: string, legacyName: string): string {
   try { const all = JSON.parse(Deno.env.get(jsonName) || "{}"); if (all.default) return all.default; const v = Object.values(all); if (v.length) return String(v[0]); } catch (_) { /* legacy */ }
   return Deno.env.get(legacyName) || "";
 }
-const PUBLISHABLE = firstKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY");
 const SECRET = firstKey("SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY");
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", ...CORS } });
@@ -32,22 +31,17 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
-  let user: { id: string | null; email: string } | null = null, admin: { role: string } | null = null;
-  // 1) A sign-in from this app's own users, if they're in this app's admins table.
-  const u = await fetch(`${URL_}/auth/v1/user`, { headers: { Authorization: auth, apikey: PUBLISHABLE } });
-  if (u.ok) {
-    const lu = await u.json();
-    const la = (await rest(`admins?select=role&user_id=eq.${lu.id}`).catch(() => []))[0];
-    if (la) { user = { id: lu.id, email: lu.email }; admin = la; }
-  } else await u.body?.cancel();
-  // 2) Otherwise, the Moreeh single sign-in: ask the home project who this is.
-  if (!admin) {
-    const h = await fetch(HUB_MOREEH, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ action: "me" }) }).catch(() => null);
-    if (!h || !h.ok) { await h?.body?.cancel(); return json({ error: h && h.status === 403 ? "not_admin" : "unauthorized" }, h && h.status === 403 ? 403 : 401); }
-    const hm = await h.json();
-    if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
-    user = { id: null, email: hm.email || "" }; admin = { role: hm.role };
-  }
+  // Who is asking? Moreeh sends a pass made for this app only; the home project (Cuidella) says whose it is.
+  // A full sign-in is still accepted so Moreeh keeps working while it is being updated. It gets the same checks,
+  // 2-step included, because the home project does them. Remove that branch once the new Moreeh is live.
+  const token = auth.slice(7), isPass = token.startsWith("mp1.");
+  const h = await fetch(HUB_MOREEH, { method: "POST", headers: { "Content-Type": "application/json", ...(isPass ? {} : { Authorization: auth }) },
+    body: JSON.stringify(isPass ? { action: "check-pass", pass: token, app: new URL(URL_).origin } : { action: "me" }) }).catch(() => null);
+  if (!h) return json({ error: "home_unreachable" }, 502);
+  if (!h.ok) { await h.body?.cancel(); return h.status === 403 ? json({ error: "not_admin" }, 403) : h.status >= 500 ? json({ error: "home_unreachable" }, 502) : json({ error: "unauthorized" }, 401); }
+  const hm = await h.json();
+  if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
+  const user = { email: String(hm.email || "") }, admin = { role: String(hm.role) };
   let body: Record<string, any> = {}; try { body = await req.json(); } catch (_) { /* empty */ }
   try {
     switch (body.action) {

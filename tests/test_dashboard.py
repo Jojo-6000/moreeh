@@ -110,6 +110,28 @@ def connected_app_support_with_replies(pw):
     a=App(pw,storage={'moreeh_cur':'g'}).open(); a.wait(.5); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('support'); a.wait(.3); assert not a.p.get_by_text('Reports').count() or True
     a.p.click('[data-a=open-thread]'); a.wait(.5); a.p.fill('#r-body','hi'); a.p.click('#f-reply button.p'); a.wait(.4); assert sent(a,'support-reply'); a.p.locator('[data-a=open-user]').last.click(); a.wait(.5); assert a.p.locator('main h1').inner_text().startswith('u1@example.com'); assert not a.errs
 @test
+def apps_get_a_pass_never_the_sign_in(pw):
+    a=App(pw).open(); a.p.evaluate("switchTo('b')"); a.wait(.6); a.go('audit'); a.p.evaluate("switchTo('g')"); a.wait(.6)
+    b=[c[3] for c in a.calls if 'bbbb' in c[2]]; g=[c[3] for c in a.calls if 'gggg' in c[2]]; assert b and set(b)=={'Bearer mp1.b'} and set(g)=={'Bearer mp1.g'}; assert len(sent(a,'pass'))==2
+    assert all(c[3]=='Bearer '+TOK for c in a.calls if '/functions/' in c[2] and 'joiqrk' in c[2])
+@test
+def refused_pass_is_renewed_once(pw):
+    a=App(pw).open(); a.p.evaluate("switchTo('b')"); a.wait(.6); n0=len(sent(a,'pass')); a.fail={'audit':(401,{"error":"unauthorized"})}; a.go('audit'); a.wait(.4); assert len(sent(a,'pass'))==n0+1; assert len(sent(a,'audit'))==2
+@test
+def works_with_the_old_home_server(pw):
+    a=App(pw,fail={'pass':(400,{"error":"bad_action"})}).open(); a.p.evaluate("switchTo('b')"); a.wait(.6); assert a.p.locator('.kv').first.inner_text()=='7'
+@test
+def code_is_asked_for(pw):
+    a=App(pw); a.step='code_needed'; a.factors=[{"id":"f0","factor_type":"totp","status":"verified","created_at":ISO,"updated_at":ISO}]; a.open(); a.wait(.5); assert 'Enter your code' in a.txt(); assert a.p.evaluate("document.activeElement.id")=='st-code'
+    a.p.fill('#st-code','000000'); a.p.keyboard.press('Enter'); a.wait(.6); assert 'didn’t work' in a.txt(); a.p.fill('#st-code','123 456'); a.p.keyboard.press('Enter'); a.wait(1); assert 'Hello' in a.txt(),a.txt()[:300]
+@test
+def two_step_setup(pw):
+    a=App(pw); a.step='setup_needed'; a.factors=[{"id":"f0","factor_type":"totp","status":"unverified","created_at":ISO,"updated_at":ISO}]; a.open(); a.wait(.8); assert 'Set up 2-step' in a.txt(); assert a.p.evaluate("document.querySelector('#f-step img').naturalWidth")>0
+    a.p.fill('#st-code','123456'); a.p.click('#f-step button[type=submit]'); a.wait(1); assert 'Hello' in a.txt()
+@test
+def code_needed_mid_work(pw):
+    a=App(pw).open(); a.go('users'); a.factors=[{"id":"f0","factor_type":"totp","status":"verified","created_at":ISO,"updated_at":ISO}]; a.step='code_needed'; a.go('coupons'); a.wait(.6); assert 'Enter your code' in a.txt(); a.p.fill('#st-code','123456'); a.p.keyboard.press('Enter'); a.wait(1.2); assert a.p.locator('main h1').inner_text()=='Coupons',a.txt()[:200]
+@test
 def hostile_text_never_runs(pw):
     pl='"\'><img src=x onerror="window.pwned=1">'
     a=App(pw,payload=pl).open()

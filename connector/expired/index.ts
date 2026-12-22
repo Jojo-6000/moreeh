@@ -1,6 +1,6 @@
 // Moreeh connector for Expired! — Supabase Edge Function "moreeh" in the Expired! project (Verify JWT off).
 // Needs connector/setup.sql and connector/expired/setup.sql to have been run first.
-// Single sign-in: Moreeh calls this with your Cuidella (home) sign-in; the role you have there is used here.
+// Single sign-in: Moreeh sends a 10-minute pass for this app only; the role you have in Cuidella (home) is used here.
 // Pages are sent in Moreeh's generic page format (ui: "generic"): kpis + sections (bars, table, chart, list).
 
 const APP_NAME = "Expired!";
@@ -322,22 +322,17 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
-  let admin: { role: string; email: string } | null = null;
-  // 1) This app's own admins (signed in with an Expired! account).
-  const u = await fetch(`${URL_}/auth/v1/user`, { headers: { Authorization: auth, apikey: PUBLISHABLE } });
-  if (u.ok) {
-    const lu = await u.json();
-    const la = (await rest(`admins?select=role&user_id=eq.${lu.id}`).catch(() => []))[0];
-    if (la) admin = { role: la.role, email: lu.email || "" };
-  } else await u.body?.cancel();
-  // 2) Moreeh single sign-in: ask the home project (Cuidella) who this is.
-  if (!admin) {
-    const h = await fetch(HUB_MOREEH, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ action: "me" }) }).catch(() => null);
-    if (!h || !h.ok) { await h?.body?.cancel(); return json({ error: h && h.status === 403 ? "not_admin" : "unauthorized" }, h && h.status === 403 ? 403 : 401); }
-    const hm = await h.json();
-    if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
-    admin = { role: hm.role, email: hm.email || "" };
-  }
+  // Who is asking? Moreeh sends a pass made for this app only; the home project (Cuidella) says whose it is.
+  // A full sign-in is still accepted so Moreeh keeps working while it is being updated. It gets the same checks,
+  // 2-step included, because the home project does them. Remove that branch once the new Moreeh is live.
+  const token = auth.slice(7), isPass = token.startsWith("mp1.");
+  const h = await fetch(HUB_MOREEH, { method: "POST", headers: { "Content-Type": "application/json", ...(isPass ? {} : { Authorization: auth }) },
+    body: JSON.stringify(isPass ? { action: "check-pass", pass: token, app: new URL(URL_).origin } : { action: "me" }) }).catch(() => null);
+  if (!h) return json({ error: "home_unreachable" }, 502);
+  if (!h.ok) { await h.body?.cancel(); return h.status === 403 ? json({ error: "not_admin" }, 403) : h.status >= 500 ? json({ error: "home_unreachable" }, 502) : json({ error: "unauthorized" }, 401); }
+  const hm = await h.json();
+  if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
+  const admin = { role: String(hm.role), email: String(hm.email || "") };
   let body: Record<string, any> = {}; try { body = await req.json(); } catch (_) { /* empty */ }
   try { return await api(admin, body); } catch (e) { console.error("moreeh", e); return json({ error: "server_error" }, 500); }
 });

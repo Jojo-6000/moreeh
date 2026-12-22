@@ -20,6 +20,7 @@ def resp(action, body, host):
     R={
     "me":{"role":"owner","email":"owner@example.com","app":app,"features":["overview","insights","finance","users","support","safety","coupons","notify","keys","audit","ai_usage"] if app=='home' else ["overview","insights","finance","users","support","safety","notify","audit"] if app=='G' else ["overview","notify","audit"],**({"ui":"generic","native":["support"]} if app=='G' else {})},
     "projects":{"home":{"name":"Cuidella","color":"#5B2EFF"},"projects":[{"id":"b","name":"App B"+x,"color":"#1A7F3C","env":"production","supabase_url":"https://bbbb.supabase.co","publishable_key":"sb_publishable_x","api_url":"https://bbbb.supabase.co/functions/v1/moreeh"},{"id":"g","name":"App G","color":"#1A7F3C","env":"production","supabase_url":"https://gggg.supabase.co","publishable_key":"sb_publishable_x","api_url":"https://gggg.supabase.co/functions/v1/moreeh"}]},
+    "pass":{"pass":"mp1."+str(body.get("project_id"))},
     "overview":{"kpis":[{"label":"Users"+x,"value":"1,234" if app=='home' else "7","sub":"+3 new"+x,"detail":"users"},{"label":"Safety","value":"2","sub":"x","tone":"bad"}],"chart":{"title":"Checks per day"+x,"note":"last 14 days"+x,"points":days},"alerts":[{"tone":"bad","text":"2 accounts waiting"+x,"sub":"Open"+x,"page":"safety"}]},
     "detail":{"title":"All users"+x,"columns":["Email","Joined:date"],"rows":[["=HYPERLINK(1)"+x,ISO]]},
     "audit":{"audit":[{"created_at":ISO,"admin_id":None,"action":"notify.send","detail":{"by":"owner@example.com","title":"Hello"+x,"recipients":3}},{"created_at":ISO,"admin_id":UID,"action":"user.suspend"+x,"detail":{"email":"u1"+x,"reason":"r"+x}}]},
@@ -49,7 +50,7 @@ def resp(action, body, host):
 class App:
     def __init__(s,pw,w=1280,h=900,session=True,delay=None,fail=None,hang=None,storage=None,payload='',reduced=False):
         global P; P=payload
-        s.calls=[];s.delay=delay or {};s.fail=fail or {};s.hang=hang or set();s.errs=[]
+        s.calls=[];s.step=None;s.factors=[];s.delay=delay or {};s.fail=fail or {};s.hang=hang or set();s.errs=[]
         s.b=pw.chromium.launch(executable_path=os.environ.get('CHROME') or None,args=['--no-sandbox'])
         s.c=s.b.new_context(viewport={'width':w,'height':h},timezone_id='Asia/Kuala_Lumpur',accept_downloads=True)
         s.p=s.c.new_page(); s.dialogs=[]; s.p.on('dialog',lambda d:(s.dialogs.append(d.message),d.accept())); s.p.on('pageerror',lambda e:s.errs.append(str(e)))
@@ -67,6 +68,7 @@ class App:
         if r.request.method=='OPTIONS': return r.fulfill(status=204,headers=cors)
         if '/functions/v1/moreeh' in u:
             b=json.loads(r.request.post_data or '{}');a=b.get('action');s.calls.append((a,b,u,r.request.headers.get('authorization')))
+            if s.step and 'joiqrk' in u: return r.fulfill(status=403,headers=cors,json={"error":s.step})
             if a in s.hang: return
             fast=None
             if a in s.fail:
@@ -82,6 +84,14 @@ class App:
         if '/auth/v1/' in u:
             s.calls.append(('auth:'+u.split('/auth/v1/')[1],{},u,None))
             if 'auth' in s.fail: return r.abort()
+            if '/factors' in u:
+                if r.request.method=='DELETE': s.factors=[]; return r.fulfill(headers=cors,json={"id":"f0"})
+                if '/challenge' in u: return r.fulfill(headers=cors,json={"id":"ch","type":"totp","expires_at":int(time.time())+300})
+                if '/verify' in u:
+                    if json.loads(r.request.post_data)['code']!='123456': return r.fulfill(status=422,headers=cors,json={"code":422,"error_code":"mfa_verification_failed","msg":"Invalid TOTP code entered"})
+                    s.step=None; return r.fulfill(headers=cors,json=SESSION)
+                return r.fulfill(headers=cors,json={"id":"f1","type":"totp","totp":{"qr_code":"<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'><rect width='50' height='50' fill='black'/></svg>","secret":"SECRETKEY","uri":"otpauth://x"}})
+            if 'user' in u and s.factors: return r.fulfill(headers=cors,json=dict(SESSION['user'],factors=s.factors))
             if 'user' in u: return r.fulfill(headers=cors,json=SESSION['user'])
             if 'logout' in u: return r.fulfill(status=204,headers=cors)
             return r.fulfill(headers=cors,json=SESSION)
