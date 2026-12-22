@@ -139,6 +139,12 @@ def coupons_follow_the_app(pw):
     a.p.fill('#c-code','X123'); a.p.fill('#c-tickets','301'); a.p.click('#f-coupon button.p'); a.wait(.3); assert not sent(a,'coupon-create')
     a.p.click('[data-a=kind][data-k=batch]'); a.p.fill('#c-tickets','300'); a.p.click('#f-coupon button.p'); a.wait(.5); assert len(sent(a,'coupon-create'))==1; assert 'HOME-AAAA-BBBB' in a.txt() and 'Download them now' in a.txt(); assert not a.errs
 @test
+def coupon_form_shows_only_what_the_app_supports(pw):
+    a=App(pw); a.coupons={"max_tickets":300,"kinds":["shared"],"gives":["tickets"],"new_days":7}; a.open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('coupons')
+    for x in ('[data-a=kind]','#g-p','#c-plus','#g-s','#c-sgb'): assert not a.p.locator(x).count(),x
+    assert 'Batch' not in a.p.inner_text('#f-coupon'); a.p.fill('#c-code','LAUNCH20'); a.p.select_option('#c-new','7'); a.p.click('#f-coupon button.p'); a.wait(.5)
+    b=sent(a,'coupon-create')[0]; assert (b['kind'],b['code'],b['tickets'],b['plus_days'],b['storage_gb'],b['new_users_days'])==('shared','LAUNCH20',20,0,0,7),b; assert not a.errs
+@test
 def support_staff_only_look_at_coupons(pw):
     a=App(pw); a.role='support'; a.open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('coupons'); assert 'Launch week' in a.txt(); assert not a.p.locator('#f-coupon').count() and not a.p.locator('[data-a=toggle]').count()
 @test
