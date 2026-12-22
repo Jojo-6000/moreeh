@@ -132,6 +132,20 @@ def two_step_setup(pw):
 def code_needed_mid_work(pw):
     a=App(pw).open(); a.go('users'); a.factors=[{"id":"f0","factor_type":"totp","status":"verified","created_at":ISO,"updated_at":ISO}]; a.step='code_needed'; a.go('coupons'); a.wait(.6); assert 'Enter your code' in a.txt(); a.p.fill('#st-code','123456'); a.p.keyboard.press('Enter'); a.wait(1.2); assert a.p.locator('main h1').inner_text()=='Coupons',a.txt()[:200]
 @test
+def coupons_follow_the_app(pw):
+    a=App(pw).open(); a.go('coupons'); assert 'JARD-7KQM' in a.txt(); assert a.p.get_attribute('#c-tickets','max')=='10000'; a.p.fill('#c-code','FORHOME'); a.p.fill('#c-tickets','900')
+    a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('coupons'); t=a.txt(); assert 'HOME-7KQM' in t and 'HOME-····' in t and 'JARD' not in t; assert '9,010' in t; assert a.p.get_attribute('#c-tickets','max')=='300'
+    assert a.p.input_value('#c-code')=='' and a.p.input_value('#c-tickets')=='20'
+    a.p.fill('#c-code','X123'); a.p.fill('#c-tickets','301'); a.p.click('#f-coupon button.p'); a.wait(.3); assert not sent(a,'coupon-create')
+    a.p.click('[data-a=kind][data-k=batch]'); a.p.fill('#c-tickets','300'); a.p.click('#f-coupon button.p'); a.wait(.5); assert len(sent(a,'coupon-create'))==1; assert 'HOME-AAAA-BBBB' in a.txt() and 'Download them now' in a.txt(); assert not a.errs
+@test
+def support_staff_only_look_at_coupons(pw):
+    a=App(pw); a.role='support'; a.open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('coupons'); assert 'Launch week' in a.txt(); assert not a.p.locator('#f-coupon').count() and not a.p.locator('[data-a=toggle]').count()
+@test
+def keys_without_a_schedule(pw):
+    a=App(pw).open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('keys'); t=a.txt(); assert 'FCM' in t and 'one list for all apps' in t and 'Key schedule' not in t and 'Brevo' not in t; assert not a.p.locator('[data-a=key-add]').count()
+    a.p.click('[data-a=keys-check]'); a.wait(.4); assert sent(a,'keys')[-1]['refresh'] is True; a.p.evaluate("switchTo('home')"); a.wait(.6); a.go('keys'); assert 'Key schedule' in a.txt()
+@test
 def hostile_text_never_runs(pw):
     pl='"\'><img src=x onerror="window.pwned=1">'
     a=App(pw,payload=pl).open()
