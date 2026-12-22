@@ -18,7 +18,7 @@ def resp(action, body, host):
     fdays=[{"d":"2026-12-%02d"%d,"revenue":108 if d==10 else 0,"ai_usd":0.5,"sold":10 if d==10 else 0,"free":5,"used":3,"orders":1 if d==10 else 0} for d in range(1,22)]
     user={"id":UID,"email":"u1@example.com"+x,"name":"User One"+x,"plan":"plus","plan_until":"2027-02-01T00:00:00Z","created_at":ISO,"last_sign_in_at":ISO,"currency":"MYR"+x,"lang":"en"+x}
     R={
-    "me":{"role":"owner","email":"owner@example.com","app":app,"features":["overview","insights","finance","users","support","safety","coupons","notify","keys","audit","ai_usage"] if app=='home' else ["overview","insights","finance","users","support","safety","notify","audit"] if app=='G' else ["overview","notify","audit"],**({"ui":"generic","native":["support"]} if app=='G' else {})},
+    "me":{"role":"owner","email":"owner@example.com","app":app,"features":["overview","insights","finance","users","support","safety","coupons","notify","keys","audit","ai_usage"] if app=='home' else ["overview","insights","finance","users","support","safety","coupons","notify","keys","audit"] if app=='G' else ["overview","notify","audit"],**({"ui":"generic","native":["support"],"coupons":{"prefix":"HOME"+x,"max_tickets":300}} if app=='G' else {})},
     "projects":{"home":{"name":"Cuidella","color":"#5B2EFF"},"projects":[{"id":"b","name":"App B"+x,"color":"#1A7F3C","env":"production","supabase_url":"https://bbbb.supabase.co","publishable_key":"sb_publishable_x","api_url":"https://bbbb.supabase.co/functions/v1/moreeh"},{"id":"g","name":"App G","color":"#1A7F3C","env":"production","supabase_url":"https://gggg.supabase.co","publishable_key":"sb_publishable_x","api_url":"https://gggg.supabase.co/functions/v1/moreeh"}]},
     "pass":{"pass":"mp1."+str(body.get("project_id"))},
     "overview":{"kpis":[{"label":"Users"+x,"value":"1,234" if app=='home' else "7","sub":"+3 new"+x,"detail":"users"},{"label":"Safety","value":"2","sub":"x","tone":"bad"}],"chart":{"title":"Checks per day"+x,"note":"last 14 days"+x,"points":days},"alerts":[{"tone":"bad","text":"2 accounts waiting"+x,"sub":"Open"+x,"page":"safety"}]},
@@ -42,6 +42,9 @@ def resp(action, body, host):
     }
     if app=='G':
         k=[{"label":"Total"+x,"value":"5"+x,"sub":"s"+x}]
+        R["coupons"]["coupons"].append({"id":"c2","kind":"batch","label":"","codes":100,"campaign":"Launch week","tickets":300,"per_user":1,"uses":40,"tickets_given":9000,"active":True})
+        R["coupon-create"]={"coupon":{},"codes":["HOME-AAAA-BBBB","HOME-CCCC-DDDD"]}
+        R["keys"]["schedule"]=False; R["keys"]["keys"]=[]
         R["insights"]=R["finance"]={"title":"T"+x,"kpis":k,"sections":[{"type":"chart","title":"C"+x,"points":days},{"type":"table","title":"Tb"+x,"columns":["A"+x],"rows":[["v"+x]]},{"type":"bars","title":"B"+x,"items":[{"label":"l"+x,"value":2}]}]}
         R["users"]={"title":"Users","kpis":k,"filters":[["all","All"],["new","New"]],"columns":["Email","User ID"],"rows":[{"id":UID,"cells":["u1@example.com"+x,{"id":UID}]}]}
         R["user"]={"id":UID,"title":"u1@example.com"+x,"kpis":k,"tags":[{"tag":"Active"+x,"tone":"good"}],"notes":[],"actions":[{"op":"add_tickets","label":"Add","confirm":"Sure?"}],"sections":[]}
@@ -50,7 +53,7 @@ def resp(action, body, host):
 class App:
     def __init__(s,pw,w=1280,h=900,session=True,delay=None,fail=None,hang=None,storage=None,payload='',reduced=False):
         global P; P=payload
-        s.calls=[];s.step=None;s.factors=[];s.delay=delay or {};s.fail=fail or {};s.hang=hang or set();s.errs=[]
+        s.calls=[];s.role=None;s.step=None;s.factors=[];s.delay=delay or {};s.fail=fail or {};s.hang=hang or set();s.errs=[]
         s.b=pw.chromium.launch(executable_path=os.environ.get('CHROME') or None,args=['--no-sandbox'])
         s.c=s.b.new_context(viewport={'width':w,'height':h},timezone_id='Asia/Kuala_Lumpur',accept_downloads=True)
         s.p=s.c.new_page(); s.dialogs=[]; s.p.on('dialog',lambda d:(s.dialogs.append(d.message),d.accept())); s.p.on('pageerror',lambda e:s.errs.append(str(e)))
@@ -77,6 +80,7 @@ class App:
                 return r.fulfill(status=f[0],headers=cors,json=f[1])
             d=s.delay.get((a,'B' if 'bbbb' in u else 'home'),s.delay.get(a,0))
             j=resp(a,b,u)
+            if a=='me' and s.role: j['role']=s.role
             if d:
                 import threading
                 s.pend=getattr(s,'pend',[]);s.pend.append((time.time()+d,r,j,cors));return

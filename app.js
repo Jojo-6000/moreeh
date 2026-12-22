@@ -8,10 +8,11 @@ var HOME = {
 };
 try { var hp0 = JSON.parse(localStorage.getItem("moreeh_home") || "null"); if (hp0 && hp0.name) { HOME.name = hp0.name; if (hp0.color) HOME.color = hp0.color; } } catch (e) {}
 function applyHome(h) { if (!h || !h.name) return; HOME.name = h.name; if (/^#[0-9a-fA-F]{6}$/.test(h.color || "")) HOME.color = h.color; try { localStorage.setItem("moreeh_home", JSON.stringify({ name: HOME.name, color: HOME.color })); } catch (e) {} }
+function newForm() { return { kind: "shared", gTickets: true, tickets: 20, gPlus: false, plus_days: 30, gStorage: false, storage_gb: 5, storage_days: 30, per_user: 1, count: 100 }; }
 var M = {
   projects: [HOME], cur: "home", conn: {}, page: "overview", ov: null, coupons: null, audit: null, detail: null, dd: false,
   pform: null, login: null, busy: false, err: "",
-  form: { kind: "shared", gTickets: true, tickets: 20, gPlus: false, plus_days: 30, gStorage: false, storage_gb: 5, storage_days: 30, per_user: 1, count: 100 }, created: null
+  form: newForm(), created: null
 };
 try { M.cur = localStorage.getItem("moreeh_cur") || "home"; } catch (e) {}
 var CLIENTS = {};
@@ -123,7 +124,7 @@ function loadProjects() {
 }
 function switchTo(id, page, item) {
   EPOCH++; M.hold = true; M.busy = false; M.fail = null; M.menu = false; M.nfAsk = false; M.nf = null; M.nfUsers = null; M.nfUkey = null; M.nfUq = ""; M.kedit = null; M.pedit = null; M.finForm = null; M.fin = M.finCon = M.prices = M.con = M.keys = M.khealth = M.usum = null; M.uq = ""; M.uf = "all";
-  M.cur = id; M.dd = false; M.ov = M.coupons = M.audit = M.detail = M.bc = null; M.nfCnt = null; M.created = null;
+  M.cur = id; M.dd = false; M.ov = M.coupons = M.audit = M.detail = M.bc = null; M.nfCnt = null; M.created = null; M.form = newForm(); M.err = "";
   try { localStorage.setItem("moreeh_cur", id); } catch (e) {}
   if (["projects", "help"].indexOf(M.page) >= 0) M.page = "overview";
   M.idet = null; M.ai = M.ins = M.users = M.usel = M.udata = M.saf = M.sup = M.thr = null; M.supUnread = 0; M.gen = {}; M.gq = {}; M.gu = null;
@@ -390,11 +391,13 @@ function vHelp() {
     "<tr><td><code>overview</code></td><td><code>{ kpis: [{ label, value, sub, detail?, tone? }], chart?: { title, note, points: [{ day, value }] }, alerts?: [{ tone, text, sub }] }</code></td></tr>" +
     "<tr><td><code>detail</code></td><td>Called with <code>{ kind }</code> from a box’s <code>detail</code>. Returns <code>{ title, columns: [\"Email\", \"Joined:date\", \"Tickets:num\", \"Plan:tag\"], rows: [[…]] }</code></td></tr>" +
     "<tr><td><code>audit</code></td><td><code>{ audit: [{ created_at, admin_id, action, detail }] }</code></td></tr>" +
-    "<tr><td><code>coupons</code>, <code>coupon-create</code>, <code>coupon-toggle</code></td><td>Optional; add <code>\"coupons\"</code> to <code>features</code>. See Cuidella’s server for the shapes.</td></tr></table>" +
+    "<tr><td><code>coupons</code>, <code>coupon-create</code>, <code>coupon-toggle</code></td><td>Optional; add <code>\"coupons\"</code> to <code>features</code>. See Cuidella’s server for the shapes. <code>me</code> can add <code>coupons: { prefix, max_tickets }</code>.</td></tr></table>" +
     "<p>Errors: <code>401 unauthorized</code>, <code>403 not_admin</code>, <code>400 bad_action</code>.</p></div>";
 }
 
 /* ---------- coupons ---------- */
+// Each app can say how its batch codes start and the most tickets one code may give.
+function couponRules() { var c = (me() || {}).coupons || {}; return { prefix: c.prefix || "JARD", max: Number(c.max_tickets) || 10000 }; }
 function reward(c) {
   var p = [];
   if (c.tickets) p.push("+" + c.tickets + " ◆");
@@ -416,17 +419,17 @@ function status(c) {
 }
 function vCoupons() {
   var list = M.coupons;
-  var rows = !list ? '<tr><td colspan="7" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="7" class="sub">No coupons yet. Create one on the right.</td></tr>' : list.map(function (c) {
+  var rows = !list ? '<tr><td colspan="7" class="sub">Loading…</td></tr>' : !list.length ? '<tr><td colspan="7" class="sub">No coupons yet.</td></tr>' : list.map(function (c) {
     var cap = c.kind === "batch" ? c.codes : c.max_uses, pct = cap ? Math.min(100, c.uses / cap * 100) : 0;
-    return "<tr><td><b>" + esc(c.kind === "shared" ? c.label : "JARD-····") + "</b>" + (c.kind === "batch" ? ' <span class="ks">×' + n(c.codes) + "</span>" : "") + "</td><td>" + esc(c.campaign || "—") + "</td><td>" + esc(reward(c)) + "</td><td>" + esc(rules(c)) + "</td>" +
+    return "<tr><td><b>" + esc(c.kind === "shared" ? c.label : couponRules().prefix + "-····") + "</b>" + (c.kind === "batch" ? ' <span class="ks">×' + n(c.codes) + "</span>" : "") + "</td><td>" + esc(c.campaign || "—") + "</td><td>" + esc(reward(c)) + "</td><td>" + esc(rules(c)) + "</td>" +
       '<td>' + (cap ? '<div class="bar"><div style="width:' + pct + '%"></div></div>' : "") + '<span class="ks">' + n(c.uses) + " / " + (cap ? n(cap) : "∞") + "</span></td><td>" + (c.ends_at ? day(c.ends_at) : "—") + "</td><td>" + status(c) +
-      ' <button class="b s' + (c.active ? " r" : "") + '" data-a="toggle" data-id="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? "Switch off" : "Switch on") + "</button></td></tr>";
+      (!canManage() ? "" : ' <button style="display:block;margin-top:5px" class="b s' + (c.active ? " r" : "") + '" data-a="toggle" data-id="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? "Switch off" : "Switch on") + "</button>") + "</td></tr>";
   }).join("");
-  var tot = (list || []).reduce(function (s, c) { return s + c.uses; }, 0), tix = (list || []).reduce(function (s, c) { return s + c.uses * c.tickets; }, 0);
+  var tot = (list || []).reduce(function (s, c) { return s + c.uses; }, 0), tix = (list || []).reduce(function (s, c) { return s + (c.tickets_given == null ? c.uses * c.tickets : Number(c.tickets_given)); }, 0);
   return '<div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:min(520px,100%)">' +
     '<h1 class="h">Coupons</h1><div class="kpis"><div class="card"><div class="kl">REDEEMED (ALL TIME)</div><div class="kv">' + n(tot) + '</div></div><div class="card"><div class="kl">TICKETS GIVEN</div><div class="kv">' + n(tix) + ' ◆</div></div><div class="card"><div class="kl">COUPONS</div><div class="kv">' + n((list || []).length) + "</div></div></div>" +
     '<div class="card" style="margin-top:14px;overflow:auto"><table class="tb"><tr><th>Code</th><th>Campaign</th><th>Gives</th><th>Rules</th><th>Used</th><th>Ends</th><th><span class="vh">Actions</span></th></tr>' + rows + "</table></div></div>" +
-    vNewCoupon() + "</div>";
+    (canManage() ? vNewCoupon() : "") + "</div>";
 }
 function vNewCoupon() {
   var f = M.form, shared = f.kind === "shared";
@@ -442,14 +445,14 @@ function vNewCoupon() {
     (shared ? '<label class="lab" for="c-code">CODE</label><input class="in" id="c-code" placeholder="e.g. LAUNCH50" maxlength="20" style="text-transform:uppercase;font-weight:700" value="' + esc(f.code || "") + '">'
       : '<label class="lab" for="c-count">HOW MANY CODES</label><input class="in" id="c-count" type="number" min="1" max="5000" value="' + f.count + '">') +
     '<span class="lab">GIVES (pick one or more)</span><div style="display:flex;flex-direction:column;gap:6px">' +
-    chk("g-t", f.gTickets, "Tickets", '<input type="number" id="c-tickets" min="1" max="10000" value="' + f.tickets + '" aria-label="Tickets">') +
+    chk("g-t", f.gTickets, "Tickets", '<input type="number" id="c-tickets" min="1" max="' + couponRules().max + '" value="' + f.tickets + '" aria-label="Tickets">') +
     chk("g-p", f.gPlus, "Cuidella Plus (days)", '<input type="number" id="c-plus" min="1" max="3650" value="' + f.plus_days + '" aria-label="Plus days">') +
     chk("g-s", f.gStorage, "Storage GB / days", '<input type="number" id="c-sgb" min="1" max="1000" value="' + f.storage_gb + '" style="width:60px;margin-left:auto" aria-label="GB"><input type="number" id="c-sdays" min="1" max="3650" value="' + f.storage_days + '" style="width:60px;margin-left:6px" aria-label="Days">') + "</div>" +
     '<div class="row2"><div><label class="lab" for="c-ends">ENDS (optional)</label><input class="in" id="c-ends" type="date" value="' + esc(f.ends || "") + '"></div>' +
     (shared ? '<div><label class="lab" for="c-max">TOTAL USES (optional)</label><input class="in" id="c-max" type="number" min="1" placeholder="no limit" value="' + esc(f.max_uses || "") + '"></div>' : "<div></div>") + "</div>" +
     '<div class="row2"><div><label class="lab" for="c-new">NEW ACCOUNTS ONLY (days)</label><input class="in" id="c-new" type="number" min="1" placeholder="anyone" value="' + esc(f.new_users_days || "") + '"></div>' +
     '<div><label class="lab" for="c-camp">CAMPAIGN TAG</label><input class="in" id="c-camp" maxlength="80" placeholder="e.g. Launch week" value="' + esc(f.campaign || "") + '"></div></div>' +
-    '<p class="ks" style="margin:12px 0 0">Each account can use a coupon once. Batch codes look like JARD-7KQM-X4PT (8 random characters, no 0/O or 1/I).</p>' +
+    '<p class="ks" style="margin:12px 0 0">Each account can use a coupon once. Batch codes look like ' + esc(couponRules().prefix) + '-7KQM-X4PT (8 random characters, no 0/O or 1/I). One code can give up to ' + n(couponRules().max) + ' tickets.</p>' +
     (M.err ? '<div class="err">' + esc(M.err) + "</div>" : "") +
     '<button class="b p" style="width:100%;margin-top:14px;height:42px"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "Creating…" : shared ? "Create code" : "Create codes") + "</button></form>";
 }
@@ -459,7 +462,7 @@ function readForm() {
   Object.assign(f, { code: v("c-code"), count: v("c-count") || f.count, gTickets: c("g-t"), tickets: v("c-tickets"), gPlus: c("g-p"), plus_days: v("c-plus"), gStorage: c("g-s"), storage_gb: v("c-sgb"), storage_days: v("c-sdays"), ends: v("c-ends"), max_uses: v("c-max"), new_users_days: v("c-new"), campaign: v("c-camp") });
   return f;
 }
-var CERR = { bad_code: "Codes must be 4–20 letters or numbers.", code_taken: "That code already exists. Pick another.", no_reward: "Pick at least one thing the code gives.", not_allowed: "Your role can’t create coupons." };
+var CERR = { bad_code: "Codes must be 4–20 letters or numbers.", code_taken: "That code already exists. Pick another.", no_reward: "Pick at least one thing the code gives.", bad_end: "The end date must be in the future.", too_many_tickets: "That’s more tickets than one code can give.", not_allowed: "Your role can’t create coupons." };
 function createCoupon() {
   var f = readForm();
   var body = { kind: f.kind, campaign: f.campaign, tickets: f.gTickets ? Number(f.tickets) : 0, plus_days: f.gPlus ? Number(f.plus_days) : 0,
@@ -615,7 +618,7 @@ var KCHECKS = [["", "No automatic check"], ["anthropic_api", "Anthropic API key"
 var KST = { ok: ["#DDF7C8", "#1F5C08", "Working"], warn: ["#FFF1E0", "#7A4400", "Check"], fail: ["#FFE3DE", "#8A1C0A", "Not working"] };
 function loadKeys(refresh) {
   M.kbusy = !!refresh; if (refresh) render();
-  return api("keys", { refresh: !!refresh }).then(function (j) { M.keys = j.keys || []; M.khealth = j.health || null; M.kdue = j.due || []; M.kbusy = false; render(); })
+  return api("keys", { refresh: !!refresh }).then(function (j) { M.keys = j.keys || []; M.khealth = j.health || null; M.ksched = j.schedule !== false; M.kdue = j.due || []; M.kbusy = false; render(); })
     .catch(function (e) { M.kbusy = false; failed("Couldn’t load keys.", function () { loadKeys(); }, "keys")(e); });
 }
 function kNext(k) {
@@ -643,8 +646,8 @@ function kHealthCard() {
     return '<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid #F1EEFA"><span aria-hidden="true" style="flex:none;width:10px;height:10px;border-radius:5px;margin-top:5px;background:' + st[1] + '"></span>' +
       '<div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>' + esc(c.label) + '</b><span class="tag" style="background:' + st[0] + ";color:" + st[1] + '">' + st[2] + '</span></div><div class="ks" style="margin-top:2px">' + esc(c.what) + " · " + esc(c.detail) + "</div>" + extra + "</div></div>";
   }).join("");
-  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b style="font-size:16px">Key health</b><div class="ks" style="margin-top:2px">' + (h ? "Checked " + ago(h.at) + " · checks again every morning at 9:13 and tells admins if something breaks" : "") + '</div></div><button class="b s" data-a="keys-check"' + (M.kbusy ? " disabled" : "") + ">" + (M.kbusy ? "Checking…" : "Check now") + "</button></div>" + rows +
-    '<div class="ks" style="margin-top:10px">Brevo and the auto-deploy token can’t be tested from here. If sign-up emails stop arriving or a GitHub deploy fails, check those first.</div></div>';
+  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b style="font-size:16px">Key health</b><div class="ks" style="margin-top:2px">' + (h ? "Checked " + ago(h.at) + (M.ksched ? " · checks again every morning at 9:13 and tells admins if something breaks" : " · a broken key also shows on Overview") : "") + '</div></div><button class="b s" data-a="keys-check"' + (M.kbusy ? " disabled" : "") + ">" + (M.kbusy ? "Checking…" : "Check now") + "</button></div>" + rows +
+    (!M.ksched ? "" : '<div class="ks" style="margin-top:10px">Brevo and the auto-deploy token can’t be tested from here. If sign-up emails stop arriving or a GitHub deploy fails, check those first.</div>') + "</div>";
 }
 function kApps() { var seen = {}; ["Cuidella", "Moreeh", "Aurocene website"].concat((M.keys || []).map(function (k) { return k.app; })).forEach(function (a) { if (a) seen[a] = 1; }); return Object.keys(seen); }
 function kForm() {
@@ -674,11 +677,11 @@ function vKeys() {
       '<td style="text-align:right">' + (cm ? '<div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;min-width:118px"><button class="b s" data-a="key-rotated" data-id="' + esc(k.id) + '" title="I replaced this key today">Replaced today</button><div style="display:flex;gap:4px"><button class="b s" style="flex:1" data-a="key-edit" data-id="' + esc(k.id) + '">Edit</button><button class="b s r" style="flex:1" data-a="key-del" data-id="' + esc(k.id) + '" aria-label="Delete ' + esc(k.name) + '">Delete</button></div></div>' : "") + "</td></tr>";
   }).join("");
   var banner = due.length ? '<div class="card" style="margin-top:14px;border-left:4px solid ' + (due.some(function (d) { return d.overdue; }) ? "#B3261E" : "#E08A00") + '"><b>' + due.length + " key" + (due.length === 1 ? " needs" : "s need") + " attention</b>" + due.map(function (d) { return '<div class="ks" style="margin-top:3px">' + esc((d.app ? d.app + " · " : "") + d.name) + ": " + esc(d.why) + " " + (d.overdue ? "was due " : "on ") + day(d.due + "T00:00:00Z") + "</div>"; }).join("") + "</div>" : "";
-  return '<h1 class="h">Key monitoring</h1><div class="sub">Whether ' + esc(proj().name) + '’s secret keys work, and when each one expires or should be replaced. Key values are never shown or stored here.</div>' +
-    '<div style="margin-top:16px">' + kHealthCard() + "</div>" + banner +
+  return '<h1 class="h">Key monitoring</h1><div class="sub">Whether ' + esc(proj().name) + '’s secret keys work' + (M.khealth && !M.ksched ? "" : ", and when each one expires or should be replaced") + '. Key values are never shown or stored here.</div>' +
+    '<div style="margin-top:16px">' + kHealthCard() + "</div>" + (M.khealth && !M.ksched ? '<div class="card" style="margin-top:14px"><b>Expiry dates</b><p class="ks" style="margin:6px 0 0">These are kept in one list for all apps. Open ' + esc(proj("home").name) + ' → Key monitoring and choose “' + esc(proj().name) + '” as the app.</p></div>' : banner +
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px"><h2 style="font-size:16px;margin:0">Key schedule</h2>' + (cm ? '<button class="b p" data-a="key-add">＋ Add key</button>' : "") + "</div>" + kForm() +
     '<div class="card" style="margin-top:10px;overflow:auto"><table class="tb"><tr><th>App</th><th>Key</th><th>Stored in</th><th>Created</th><th>Expires</th><th>Replace</th><th>Next due</th><th><span class="vh">Actions</span></th></tr>' + rows + "</table></div>" +
-    '<div class="ks" style="margin-top:8px">“Replaced today” sets today as the new start date and asks for the new key’s expiry date. Moreeh tells admins by notification 14 days before a key is due.</div>';
+    '<div class="ks" style="margin-top:8px">“Replaced today” sets today as the new start date and asks for the new key’s expiry date. Moreeh tells admins by notification 14 days before a key is due.</div>');
 }
 function keyRead() {
   function v(id) { var e = $("kf-" + id); return e ? e.value.trim() : ""; }
