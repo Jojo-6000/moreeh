@@ -118,8 +118,8 @@ def apps_get_a_pass_never_the_sign_in(pw):
 def refused_pass_is_renewed_once(pw):
     a=App(pw).open(); a.p.evaluate("switchTo('b')"); a.wait(.6); n0=len(sent(a,'pass')); a.fail={'audit':(401,{"error":"unauthorized"})}; a.go('audit'); a.wait(.4); assert len(sent(a,'pass'))==n0+1; assert len(sent(a,'audit'))==2
 @test
-def works_with_the_old_home_server(pw):
-    a=App(pw,fail={'pass':(400,{"error":"bad_action"})}).open(); a.p.evaluate("switchTo('b')"); a.wait(.6); assert a.p.locator('.kv').first.inner_text()=='7'
+def sign_in_is_never_sent_when_a_pass_is_refused(pw):
+    a=App(pw,fail={'pass':(400,{"error":"bad_action"})}).open(); a.p.evaluate("switchTo('b')"); a.wait(.6); assert not [c for c in a.calls if 'bbbb' in c[2]]; assert 'Hello' not in a.txt()
 @test
 def code_is_asked_for(pw):
     a=App(pw); a.step='code_needed'; a.factors=[{"id":"f0","factor_type":"totp","status":"verified","created_at":ISO,"updated_at":ISO}]; a.open(); a.wait(.5); assert 'Enter your code' in a.txt(); assert a.p.evaluate("document.activeElement.id")=='st-code'
