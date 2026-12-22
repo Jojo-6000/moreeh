@@ -1,6 +1,6 @@
 // Moreeh connector for Expired! — Supabase Edge Function "moreeh" in the Expired! project (Verify JWT off).
 // Needs connector/setup.sql and connector/expired/setup.sql to have been run first.
-// Single sign-in: Moreeh calls this with your Cuidella (home) sign-in; the role you have there is used here.
+// Single sign-in: Moreeh sends a 10-minute pass for this app only; the role you have in Cuidella (home) is used here.
 // Pages are sent in Moreeh's generic page format (ui: "generic"): kpis + sections (bars, table, chart, list).
 
 const APP_NAME = "Expired!";
@@ -187,6 +187,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
         return json({ ok: true, message: "Password reset email sent." });
       }
       if (!write) return json({ error: "not_allowed" }, 403);
+      if (op === "suspend" && (target.email === admin.email || (await rest(`admins?select=user_id&user_id=eq.${id}`) as any[]).length)) return json({ error: "not_allowed" }, 403);
       if (op === "suspend" || op === "unsuspend") {
         await authAdmin(`users/${id}`, { method: "PUT", body: JSON.stringify({ ban_duration: op === "suspend" ? "876000h" : "none" }) });
         await audit(admin.email, `user.${op}`, { email: target.email, reason }, id);
@@ -236,7 +237,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
           tags: [x.decision === "block" ? { tag: "Blocked", tone: "bad" } : { tag: "Retake", tone: "warn" }, x.reviewed_at ? { tag: "Reviewed", tone: "good" } : null, x.blocks >= 3 ? { tag: `${x.blocks} blocks in total`, tone: "bad" } : null, x.banned_until && Date.parse(x.banned_until) > Date.now() ? { tag: "Suspended", tone: "bad" } : null].filter(Boolean),
           text: x.note ? `Note: ${x.note}` : "",
           actions: x.reviewed_at ? [] : [
-            { op: "clear", label: "Mark reviewed", confirm: "" },
+            ...(write ? [{ op: "clear", label: "Mark reviewed", confirm: "" }] : []),
             ...(write && x.user_id ? [{ op: "suspend", label: "Suspend user", tone: "bad", confirm: "Suspend this user? They won’t be able to sign in.", reason: true }] : [])
           ]
         }))
@@ -247,6 +248,7 @@ async function api(admin: { role: string; email: string }, body: Record<string, 
       const ev = ((await rest(`safety_events?select=id,user_id,decision&id=eq.${id}`)) as any[])[0];
       if (!ev) return json({ error: "not_found" }, 404);
       const now = new Date().toISOString();
+      if (!write) return json({ error: "not_allowed" }, 403);
       if (op === "clear") {
         await rest(`safety_events?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ reviewed_at: now, note: reason || "Reviewed" }) }, "return=minimal");
         await audit(admin.email, "safety.clear", { event: id }, ev.user_id || undefined);
@@ -308,7 +310,7 @@ function keysDue(keys: any[]) {
     const c: [number, string][] = [];
     if (k.expires_on) c.push([Date.parse(k.expires_on), "expires"]);
     const base = k.last_rotated || k.created_on;
-    if (k.rotate_months && base) { const d = new Date(base); d.setUTCMonth(d.getUTCMonth() + Number(k.rotate_months)); c.push([d.getTime(), "replacement due"]); }
+    if (k.rotate_months && base) { const d = new Date(base), dom = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + Number(k.rotate_months)); if (d.getUTCDate() !== dom) d.setUTCDate(0); c.push([d.getTime(), "replacement due"]); }
     const f = c.sort((x, y) => x[0] - y[0])[0];
     if (f && f[0] <= soon) out.push({ id: k.id, name: k.name, app: k.app, due: new Date(f[0]).toISOString().slice(0, 10), why: f[1], overdue: f[0] < today });
   }
@@ -320,22 +322,17 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
-  let admin: { role: string; email: string } | null = null;
-  // 1) This app's own admins (signed in with an Expired! account).
-  const u = await fetch(`${URL_}/auth/v1/user`, { headers: { Authorization: auth, apikey: PUBLISHABLE } });
-  if (u.ok) {
-    const lu = await u.json();
-    const la = (await rest(`admins?select=role&user_id=eq.${lu.id}`).catch(() => []))[0];
-    if (la) admin = { role: la.role, email: lu.email || "" };
-  } else await u.body?.cancel();
-  // 2) Moreeh single sign-in: ask the home project (Cuidella) who this is.
-  if (!admin) {
-    const h = await fetch(HUB_MOREEH, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ action: "me" }) }).catch(() => null);
-    if (!h || !h.ok) { await h?.body?.cancel(); return json({ error: h && h.status === 403 ? "not_admin" : "unauthorized" }, h && h.status === 403 ? 403 : 401); }
-    const hm = await h.json();
-    if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
-    admin = { role: hm.role, email: hm.email || "" };
-  }
+  // Who is asking? Moreeh sends a pass made for this app only; the home project (Cuidella) says whose it is.
+  // A full sign-in is still accepted so Moreeh keeps working while it is being updated. It gets the same checks,
+  // 2-step included, because the home project does them. Remove that branch once the new Moreeh is live.
+  const token = auth.slice(7), isPass = token.startsWith("mp1.");
+  const h = await fetch(HUB_MOREEH, { method: "POST", headers: { "Content-Type": "application/json", ...(isPass ? {} : { Authorization: auth }) },
+    body: JSON.stringify(isPass ? { action: "check-pass", pass: token, app: new URL(URL_).origin } : { action: "me" }) }).catch(() => null);
+  if (!h) return json({ error: "home_unreachable" }, 502);
+  if (!h.ok) { await h.body?.cancel(); return h.status === 403 ? json({ error: "not_admin" }, 403) : h.status >= 500 ? json({ error: "home_unreachable" }, 502) : json({ error: "unauthorized" }, 401); }
+  const hm = await h.json();
+  if (!["owner", "admin", "support"].includes(hm.role)) return json({ error: "not_admin" }, 403);
+  const admin = { role: String(hm.role), email: String(hm.email || "") };
   let body: Record<string, any> = {}; try { body = await req.json(); } catch (_) { /* empty */ }
   try { return await api(admin, body); } catch (e) { console.error("moreeh", e); return json({ error: "server_error" }, 500); }
 });
