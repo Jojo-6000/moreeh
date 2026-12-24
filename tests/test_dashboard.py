@@ -159,6 +159,10 @@ def keys_without_a_schedule(pw):
     a=App(pw).open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('keys'); t=a.txt(); assert 'FCM' in t and 'one list for all apps' in t and 'Key schedule' not in t and 'Brevo' not in t; assert not a.p.locator('[data-a=key-add]').count()
     a.p.click('[data-a=keys-check]'); a.wait(.4); assert sent(a,'keys')[-1]['refresh'] is True; a.p.evaluate("switchTo('home')"); a.wait(.6); a.go('keys'); assert 'Key schedule' in a.txt()
 @test
+def no_notes_box_for_apps_that_keep_none(pw):
+    a=App(pw).open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.p.evaluate("gOpenUser('%s')"%UID); a.wait(.4); assert a.p.locator('#f-gnote').count()
+    a.p.evaluate("M.gu.notes=null;render()"); a.wait(.2); assert not a.p.locator('#f-gnote').count() and 'u1@example.com' in a.txt(); assert not a.errs
+@test
 def hostile_text_never_runs(pw):
     pl='"\'><img src=x onerror="window.pwned=1">'
     a=App(pw,payload=pl).open()
