@@ -145,6 +145,13 @@ def coupon_form_shows_only_what_the_app_supports(pw):
     assert 'Batch' not in a.p.inner_text('#f-coupon'); a.p.fill('#c-code','LAUNCH20'); a.p.select_option('#c-new','7'); a.p.click('#f-coupon button.p'); a.wait(.5)
     b=sent(a,'coupon-create')[0]; assert (b['kind'],b['code'],b['tickets'],b['plus_days'],b['storage_gb'],b['new_users_days'])==('shared','LAUNCH20',20,0,0,7),b; assert not a.errs
 @test
+def notifications_follow_the_app(pw):
+    a=App(pw); a.me={"links":[["notifications","Notifications page"],["store","Store"],["url","A web page…"]],"notify":{"audiences":[["all","Everyone"],["buyers","Buyers"]],"filters":[["all","All"],["buyers","Buyers"]],"images":False}}; a.open()
+    a.go('notify'); a.wait(.5); assert a.p.locator('[data-a=nf-aud][data-v=plus]').count() and a.p.locator('#nf-file').count(); a.p.click('[data-a=nf-aud][data-v=plus]')
+    a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('notify'); a.wait(.5); assert a.p.locator('[data-a=nf-aud]').all_inner_texts()==['Everyone','Buyers']; assert not a.p.locator('#nf-file').count(); assert 'PICTURE' not in a.txt() and 'Plus' not in a.p.inner_text('#f-notify')
+    a.p.click('[data-a=nf-aud][data-v=buyers]'); a.p.fill('#nf-title','Hi'); a.p.select_option('#nf-link','store'); a.wait(.6); a.p.click('#f-notify button.p:not([data-a])'); a.wait(.3); a.p.click('[data-a=nf-send]'); a.wait(.5)
+    b=sent(a,'broadcast-send'); assert len(b)==1 and b[0]['audience']['type']=='buyers' and b[0]['link']=='store' and not b[0].get('image_url'),b; assert not a.errs
+@test
 def support_staff_only_look_at_coupons(pw):
     a=App(pw); a.role='support'; a.open(); a.p.evaluate("switchTo('g')"); a.wait(.6); a.go('coupons'); assert 'Launch week' in a.txt(); assert not a.p.locator('#f-coupon').count() and not a.p.locator('[data-a=toggle]').count()
 @test
